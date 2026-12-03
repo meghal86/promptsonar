@@ -43,7 +43,32 @@ export function parseGithubSkillUrl(input: string): GithubSkillSource | { error:
 }
 
 type ContentsEntry = { type: string; name: string; path: string; size: number; download_url: string | null };
-type Fetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; json(): Promise<any>; text(): Promise<string> }>;
+type FetchResponse = { ok: boolean; status: number; json(): Promise<any>; text(): Promise<string>; body?: ReadableStream<Uint8Array> | null };
+type Fetch = (url: string, init?: { headers?: Record<string, string>; redirect?: 'error' | 'manual' | 'follow' }) => Promise<FetchResponse>;
+
+const MAX_JSON_BYTES = 1_000_000;
+
+/** A response body as text, refusing more than `limit` bytes (the declared size is not trusted). */
+async function readCapped(response: FetchResponse, limit: number): Promise<string | undefined> {
+  if (!response.body) {
+    const text = await response.text();
+    return Buffer.byteLength(text, 'utf-8') <= limit ? text : undefined;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf-8');
+}
 
 export class GithubSkillError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -62,18 +87,31 @@ export async function fetchGithubSkillFiles(source: GithubSkillSource, fetchImpl
   const base = `https://api.github.com/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}/contents/`;
   const query = source.ref ? `?ref=${encodeURIComponent(source.ref)}` : '';
 
-  const list = async (dir: string): Promise<ContentsEntry[]> => {
-    let response = await fetchImpl(`${base}${encodePath(dir)}${query}`, { headers });
+  // No redirects anywhere: every request stays on the URL built here.
+  const api = async (url: string): Promise<any> => {
+    let response = await fetchImpl(url, { headers, redirect: 'error' });
     // A bad or expired token: public repositories work without one.
     if (response.status === 401 && headers.Authorization) {
       delete headers.Authorization;
-      token = undefined;
-      response = await fetchImpl(`${base}${encodePath(dir)}${query}`, { headers });
+      response = await fetchImpl(url, { headers, redirect: 'error' });
     }
     if (response.status === 404) throw new GithubSkillError('Not found. The repository may be private, or the branch or folder may not exist.', 404);
     if (response.status === 403 || response.status === 429) throw new GithubSkillError('GitHub rate limit reached. Try again in a few minutes, or use the CLI: npx @promptsonar/cli audit-skills <folder>', 429);
     if (!response.ok) throw new GithubSkillError(`GitHub returned ${response.status}.`, 502);
-    const body = await response.json();
+    const text = await readCapped(response, MAX_JSON_BYTES);
+    if (text === undefined) throw new GithubSkillError('GitHub returned an unexpectedly large response.', 502);
+    return JSON.parse(text);
+  };
+
+  // The server's token must never let a visitor read a private repository:
+  // check visibility first and refuse anything that is not public.
+  const repo = await api(`https://api.github.com/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}`);
+  if (repo?.private !== false || (repo.visibility && repo.visibility !== 'public')) {
+    throw new GithubSkillError('Not found. The repository may be private, or the branch or folder may not exist.', 404);
+  }
+
+  const list = async (dir: string): Promise<ContentsEntry[]> => {
+    const body = await api(`${base}${encodePath(dir)}${query}`);
     return Array.isArray(body) ? body : [body];
   };
 
@@ -82,17 +120,21 @@ export async function fetchGithubSkillFiles(source: GithubSkillSource, fetchImpl
     for (const entry of entries) {
       if (files.length >= GITHUB_SKILL_LIMITS.maxFiles) { truncated = true; return; }
       if (entry.type === 'dir') {
-        if (depth < GITHUB_SKILL_LIMITS.maxDepth && !/^(?:node_modules|\.git|dist|build|vendor)$/.test(entry.name)) await visit(entry.path, depth + 1);
+        // Only dependency and VCS folders are skipped: a skill must not hide files in dist/ or build/.
+        if (depth < GITHUB_SKILL_LIMITS.maxDepth && !/^(?:node_modules|\.git)$/.test(entry.name)) await visit(entry.path, depth + 1);
         continue;
       }
       if (entry.type !== 'file' || !TEXT_FILE.test(entry.path) || !entry.download_url) continue;
+      if (source.path && !entry.path.startsWith(`${source.path}/`) && entry.path !== source.path) continue;
       if (bytes + entry.size > GITHUB_SKILL_LIMITS.maxBytes) { truncated = true; continue; }
       // Only fetch raw files from GitHub's own content host.
       const raw = new URL(entry.download_url);
       if (raw.protocol !== 'https:' || raw.hostname !== 'raw.githubusercontent.com') continue;
-      const response = await fetchImpl(raw.toString(), { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      // Public repository: raw files need no token, so none is sent.
+      const response = await fetchImpl(raw.toString(), { headers: {}, redirect: 'error' });
       if (!response.ok) continue;
-      const content = await response.text();
+      const content = await readCapped(response, GITHUB_SKILL_LIMITS.maxBytes - bytes);
+      if (content === undefined) { truncated = true; continue; }
       bytes += Buffer.byteLength(content, 'utf-8');
       const relative = source.path ? entry.path.slice(source.path.length).replace(/^\//, '') : entry.path;
       files.push({ path: relative || entry.name, content });

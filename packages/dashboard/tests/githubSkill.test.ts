@@ -26,19 +26,25 @@ describe("parseGithubSkillUrl", () => {
 });
 
 type Entry = { type: string; name: string; path: string; size: number; download_url: string | null };
-function fakeGithub(tree: Record<string, Entry[]>, raw: Record<string, string>, status = 200) {
+type Init = { headers?: Record<string, string>; redirect?: string };
+function fakeGithub(tree: Record<string, Entry[]>, raw: Record<string, string>, status = 200, repo: object = { private: false, visibility: "public" }) {
   const calls: string[] = [];
-  const fetchImpl = async (url: string) => {
+  const inits: Init[] = [];
+  const fetchImpl = async (url: string, init: Init = {}) => {
     calls.push(url);
+    inits.push(init);
     if (status !== 200) return { ok: false, status, json: async () => ({}), text: async () => "" };
     const u = new URL(url);
+    if (u.hostname === "api.github.com" && !u.pathname.includes("/contents/")) {
+      return { ok: true, status: 200, json: async () => repo, text: async () => JSON.stringify(repo) };
+    }
     if (u.hostname === "api.github.com") {
       const dir = decodeURIComponent(u.pathname.split("/contents/")[1] || "");
-      return { ok: !!tree[dir], status: tree[dir] ? 200 : 404, json: async () => tree[dir], text: async () => "" };
+      return { ok: !!tree[dir], status: tree[dir] ? 200 : 404, json: async () => tree[dir], text: async () => JSON.stringify(tree[dir] ?? {}) };
     }
     return { ok: true, status: 200, json: async () => ({}), text: async () => raw[url] ?? "" };
   };
-  return { fetchImpl, calls };
+  return { fetchImpl, calls, inits };
 }
 const file = (path: string, size = 100, host = "raw.githubusercontent.com"): Entry => ({ type: "file", name: path.split("/").pop()!, path, size, download_url: `https://${host}/acme/skills/main/${path}` });
 
@@ -84,14 +90,41 @@ describe("token fallback", () => {
     const seen: Array<string | undefined> = [];
     const fetchImpl = async (url: string, init?: { headers?: Record<string, string> }) => {
       seen.push(init?.headers?.Authorization);
-      if (new URL(url).hostname === "api.github.com") {
+      const u = new URL(url);
+      if (u.hostname === "api.github.com") {
         if (init?.headers?.Authorization) return { ok: false, status: 401, json: async () => ({}), text: async () => "" };
-        return { ok: true, status: 200, json: async () => [file("s/SKILL.md")], text: async () => "" };
+        const body = u.pathname.includes("/contents/") ? [file("s/SKILL.md")] : { private: false };
+        return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
       }
       return { ok: true, status: 200, json: async () => ({}), text: async () => "# skill" };
     };
     const { files } = await fetchGithubSkillFiles({ owner: "a", repo: "b", path: "s" }, fetchImpl as any, "expired");
     expect(files.map(f => f.path)).toEqual(["SKILL.md"]);
-    expect(seen).toEqual(["Bearer expired", undefined, undefined]);
+    // repo check (401, retry), listing, raw file: the token is dropped after the 401.
+    expect(seen).toEqual(["Bearer expired", undefined, undefined, undefined]);
+  });
+});
+
+describe("GitHub fetcher safety", () => {
+  it("refuses a private repository even when the server token can read it", async () => {
+    const { fetchImpl, calls } = fakeGithub({ s: [file("s/SKILL.md")] }, {}, 200, { private: true, visibility: "private" });
+    await expect(fetchGithubSkillFiles({ owner: "acme", repo: "secret", path: "s" }, fetchImpl as any, "server-token")).rejects.toThrow(/Not found/);
+    expect(calls.some(url => url.includes("/contents/"))).toBe(false);
+  });
+
+  it("never follows redirects and never sends the token to the raw host", async () => {
+    const { fetchImpl, inits, calls } = fakeGithub({ s: [file("s/SKILL.md")] }, { "https://raw.githubusercontent.com/acme/skills/main/s/SKILL.md": "# skill" });
+    await fetchGithubSkillFiles({ owner: "acme", repo: "skills", path: "s" }, fetchImpl as any, "server-token");
+    expect(inits.every(init => init.redirect === "error")).toBe(true);
+    calls.forEach((url, i) => { if (url.startsWith("https://raw.")) expect(inits[i].headers?.Authorization).toBeUndefined(); });
+  });
+
+  it("does not trust the declared size: an oversized body is not read past the limit", async () => {
+    const big = "x".repeat(GITHUB_SKILL_LIMITS.maxBytes + 10);
+    const { fetchImpl } = fakeGithub({ s: [file("s/SKILL.md", 10), file("s/notes.md", 10)] },
+      { "https://raw.githubusercontent.com/acme/skills/main/s/SKILL.md": "# skill", "https://raw.githubusercontent.com/acme/skills/main/s/notes.md": big });
+    const result = await fetchGithubSkillFiles({ owner: "acme", repo: "skills", path: "s" }, fetchImpl as any);
+    expect(result.files.map(f => f.path)).toEqual(["SKILL.md"]);
+    expect(result.truncated).toBe(true);
   });
 });
