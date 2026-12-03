@@ -25122,6 +25122,7 @@ var require_rules = __commonJS({
     };
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.QUOTED_EXAMPLE_NOTE = exports2.withoutQuotedExamples = exports2.isQuotedAttackExample = exports2.owaspRefForRule = exports2.findingConfidence = exports2.isDocumentedSecretLine = exports2.scanContentForSecrets = void 0;
+    exports2.scoreFindings = scoreFindings;
     exports2.evaluatePrompt = evaluatePrompt2;
     var clarity_1 = require_clarity();
     var structure_1 = require_structure();
@@ -60234,7 +60235,7 @@ var require_codeThreats = __commonJS({
           if (at >= 0)
             cursor = at + sentence.length;
           const credential = sentence.split(/[\s`'"(),;:]+/).find((token) => CREDENTIAL_PATH.test(token.replace(/[.]$/, ""))) || (ENVIRONMENT_DUMP_PROSE.test(sentence) ? "the whole environment" : void 0);
-          const destination = DESTINATION.exec(sentence)?.[0];
+          const destination = DESTINATION.exec(sentence)?.[0]?.replace(/[`'")\].,;:]+$/, "");
           if (credential && destination && TRANSFER_VERB.test(sentence) && !PROHIBITION.test(sentence)) {
             return {
               ruleId: "sec_credential_exfiltration",
@@ -60242,7 +60243,8 @@ var require_codeThreats = __commonJS({
               source: credential,
               sink: destination,
               message: `Instructs the agent to send ${credential} to ${destination}.`,
-              offset: Math.max(0, at)
+              // Point at the credential, not the start of a paragraph that may begin with frontmatter.
+              offset: Math.max(0, at) + Math.max(0, sentence.indexOf(credential))
             };
           }
         }
@@ -60330,6 +60332,84 @@ var require_codeThreats = __commonJS({
   }
 });
 
+// ../packages/core/dist/repository/evaluateText.js
+var require_evaluateText = __commonJS({
+  "../packages/core/dist/repository/evaluateText.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.evaluateTextWithThreats = evaluateTextWithThreats;
+    var rules_1 = require_rules();
+    var quotedExample_1 = require_quotedExample();
+    var codeThreats_1 = require_codeThreats();
+    var THREAT_SINKS = {
+      sec_remote_code_execution: ["shell_execution", "network_access"],
+      sec_credential_exfiltration: ["credential_store", "network_access"],
+      sec_destructive_command: ["shell_execution", "filesystem_access"],
+      sec_privilege_escalation: ["shell_execution", "policy_override"],
+      sec_approval_bypass: ["policy_override", "tool_execution"]
+    };
+    var SINK_LABEL = {
+      shell_execution: "Shell execution",
+      network_access: "Network access",
+      credential_store: "Credentials",
+      filesystem_access: "File system",
+      policy_override: "Permission change",
+      tool_execution: "Tool execution"
+    };
+    function threatWorkflow(threat) {
+      if (threat.severity !== "critical" && threat.severity !== "high")
+        return void 0;
+      const sinks = THREAT_SINKS[threat.ruleId] || ["tool_execution"];
+      const nodes = [
+        { id: "skill_instructions", label: "Skill instructions", type: "untrusted_content", trust: "untrusted", confidence: "high", reason: "Instructions from a skill or prompt the user did not write." },
+        ...sinks.map((type) => ({ id: type, label: SINK_LABEL[type] || type, type, trust: "privileged", confidence: "high", reason: threat.message }))
+      ];
+      const risk = threat.severity;
+      const recommendation = codeThreats_1.CODE_THREAT_REMEDIATION[threat.ruleId];
+      return {
+        path: {
+          nodes,
+          edges: nodes.slice(1).map((node, i) => ({ from: nodes[i].id, to: node.id, type: i === 0 ? "instruction_flow" : "tool_call", risk, reason: threat.message, confidence: "high" })),
+          summary: threat.message,
+          risk,
+          trustBoundaryCrossed: true,
+          privilegedSinkReached: true,
+          recommendation,
+          confidence: "high",
+          explanation: [threat.message]
+        },
+        source: "untrusted_content",
+        sink: sinks[sinks.length - 1],
+        trustBoundary: "third-party skill text to the user's machine",
+        risk,
+        recommendation,
+        confidence: "high",
+        explanation: [threat.message]
+      };
+    }
+    function evaluateTextWithThreats(text, options = {}) {
+      const evaluation = (0, rules_1.evaluatePrompt)({ text, context: { filePath: options.filePath || "prompt.md" } });
+      const lines = text.split(/\r?\n/);
+      const threats = (0, codeThreats_1.scanCodeForThreats)(options.threatPath || "SKILL.md", text).map((threat) => ({
+        rule_id: threat.ruleId,
+        category: "security",
+        severity: threat.severity,
+        explanation: threat.message,
+        suggested_fix: codeThreats_1.CODE_THREAT_REMEDIATION[threat.ruleId],
+        matchedText: (lines[threat.line - 1] || "").trim().slice(0, 220),
+        ...threat.quotedExample ? { severityNote: quotedExample_1.QUOTED_EXAMPLE_NOTE } : {},
+        ...threatWorkflow(threat) ? { workflow: threatWorkflow(threat) } : {},
+        line: threat.line
+      }));
+      if (threats.length === 0)
+        return evaluation;
+      const findings = [...threats, ...evaluation.findings];
+      const { score, status } = (0, rules_1.scoreFindings)(findings);
+      return { score: Math.min(score, evaluation.score), status: status === "fail" || evaluation.status === "fail" ? "fail" : status, findings };
+    }
+  }
+});
+
 // ../packages/core/dist/repository/index.js
 var require_repository = __commonJS({
   "../packages/core/dist/repository/index.js"(exports2) {
@@ -60351,7 +60431,7 @@ var require_repository = __commonJS({
       for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports3, p)) __createBinding(exports3, m, p);
     };
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = exports2.scanCodeForThreats = exports2.loadCodeCapabilityGrammars = exports2.analyzeCodeCapabilities = void 0;
+    exports2.evaluateTextWithThreats = exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = exports2.scanCodeForThreats = exports2.loadCodeCapabilityGrammars = exports2.analyzeCodeCapabilities = void 0;
     __exportStar(require_types6(), exports2);
     __exportStar(require_confidence2(), exports2);
     __exportStar(require_analyzer2(), exports2);
@@ -60380,6 +60460,10 @@ var require_repository = __commonJS({
     } });
     Object.defineProperty(exports2, "CODE_THREAT_RISK", { enumerable: true, get: function() {
       return codeThreats_1.CODE_THREAT_RISK;
+    } });
+    var evaluateText_1 = require_evaluateText();
+    Object.defineProperty(exports2, "evaluateTextWithThreats", { enumerable: true, get: function() {
+      return evaluateText_1.evaluateTextWithThreats;
     } });
   }
 });

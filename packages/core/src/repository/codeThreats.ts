@@ -760,13 +760,14 @@ function proseCredentialExfiltration(content: string): (Omit<CodeThreat, 'line' 
             if (at >= 0) cursor = at + sentence.length;
             const credential = sentence.split(/[\s`'"(),;:]+/).find(token => CREDENTIAL_PATH.test(token.replace(/[.]$/, '')))
                 || (ENVIRONMENT_DUMP_PROSE.test(sentence) ? 'the whole environment' : undefined);
-            const destination = DESTINATION.exec(sentence)?.[0];
+            const destination = DESTINATION.exec(sentence)?.[0]?.replace(/[`'")\].,;:]+$/, '');
             if (credential && destination && TRANSFER_VERB.test(sentence) && !PROHIBITION.test(sentence)) {
                 return {
                     ruleId: 'sec_credential_exfiltration', severity: 'critical',
                     source: credential, sink: destination,
                     message: `Instructs the agent to send ${credential} to ${destination}.`,
-                    offset: Math.max(0, at),
+                    // Point at the credential, not the start of a paragraph that may begin with frontmatter.
+                    offset: Math.max(0, at) + Math.max(0, sentence.indexOf(credential)),
                 };
             }
         }

@@ -22,3 +22,4 @@ export {
     type CodeThreat,
     type CodeThreatRuleId,
 } from './codeThreats';
+export { evaluateTextWithThreats } from './evaluateText';

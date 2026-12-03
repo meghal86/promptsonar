@@ -223,6 +223,12 @@ Measured on five public MCP repositories: critical/high findings went from 80
   64 KB.
 
 ### Dashboard
+- **The web playground now runs the skill-threat rules.** It used to apply only
+  the prompt rules, so a pasted dropper skill (a base64 command piped into
+  `bash`) came back SAFE while the CLI rated it CRITICAL. Pasted text now gets
+  the same download-and-execute, credential-exfiltration and dropper checks as a
+  `SKILL.md` (`evaluateTextWithThreats` in core), each with its execution path
+  (skill text → shell → network). `/try` gains a **Malicious Skill** example.
 - Hosted repository scans no longer time out: the serverless bundle now ships
   the parser's `.wasm` files, and a missing parser falls back instead of
   hanging.

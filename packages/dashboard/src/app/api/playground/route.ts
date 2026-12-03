@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { 
-  evaluatePrompt, 
+  evaluateTextWithThreats,
   generateRepositoryExecutionReport,
+  loadCodeCapabilityGrammars,
   validatePromptAgainstContract
 } from '@promptsonar/core';
 import { supabase } from '@/lib/supabase';
@@ -79,11 +80,11 @@ export async function POST(request: Request) {
       }
     }
 
-    // 4. Static Evaluation
-    const evaluation = evaluatePrompt({
-      text: promptText,
-      context: { filePath: 'playground.ts' }
-    });
+    // 4. Static Evaluation: prompt rules plus the skill/instruction threat rules
+    // (download-and-execute, credential exfiltration, dropper archives) that the
+    // CLI runs on SKILL.md files, so a pasted skill gets the same verdict.
+    await loadCodeCapabilityGrammars();
+    const evaluation = evaluateTextWithThreats(promptText, { filePath: 'playground.ts', threatPath: 'playground/SKILL.md' });
     const playgroundFile = '/playground/playground.prompt';
     const repositoryReport = generateRepositoryExecutionReport(
       '/playground',

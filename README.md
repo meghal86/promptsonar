@@ -56,7 +56,14 @@ Confidence: HIGH
 Root Cause: MCP Tool Poisoning
 ```
 
-![PromptSonar playground showing a vulnerable prompt failing security checks](docs/assets/playground-faulty.png)
+![promptsonar audit-skills blocking a skill that hides a download-and-run command and one that uploads ~/.ssh, and passing a clean skill](docs/assets/demo-audit-skills.png)
+
+<sub>A real run on a demo machine with three skills modelled on the 2026 ClawHavoc
+campaign (addresses are documentation-only TEST-NET IPs). Paste any `SKILL.md`
+into the web playground's **Malicious Skill** example to see the same verdict
+with its execution path:</sub>
+
+<p align="center"><img src="docs/assets/try-malicious-skill.png" alt="The web playground rating a pasted malicious skill HIGH RISK: untrusted content reaches shell execution and network access" width="640"></p>
 
 ## Measured on real malware
 

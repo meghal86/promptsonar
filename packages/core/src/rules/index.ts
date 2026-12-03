@@ -150,7 +150,8 @@ function capSeverityForArtifact(finding: Finding, artifactKind: ArtifactKind, ex
     return finding;
 }
 
-function scoreFindings(findings: Finding[]): { score: number; status: 'pass' | 'warn' | 'fail' } {
+/** Score and pass/warn/fail status for a set of findings. */
+export function scoreFindings(findings: Finding[]): { score: number; status: 'pass' | 'warn' | 'fail' } {
     const severityTotals: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0 };
     const severityCaps: Record<Severity, number> = { critical: 80, high: 60, medium: 40, low: 20 };
     const categoryTotals: Record<string, number> = {};
