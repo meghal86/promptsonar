@@ -64,14 +64,13 @@ const nextConfig = {
         destination: '/repository-v2',
         permanent: false,
       },
-    ];
-    if (process.env.NEXT_PUBLIC_PROMPTSONAR_PLAYGROUND_V4 !== 'false') {
-      redirects.push({
+      // The legacy playground was removed; /playground-v4 replaces it.
+      {
         source: '/playground',
         destination: '/playground-v4',
         permanent: false,
-      });
-    }
+      },
+    ];
     return redirects;
   },
 };

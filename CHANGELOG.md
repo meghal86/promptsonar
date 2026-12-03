@@ -229,6 +229,14 @@ Measured on five public MCP repositories: critical/high findings went from 80
   the same download-and-execute, credential-exfiltration and dropper checks as a
   `SKILL.md` (`evaluateTextWithThreats` in core), each with its execution path
   (skill text → shell → network). `/try` gains a **Malicious Skill** example.
+- **The front page is the simple scanner** (`/try`): paste a prompt, a
+  `SKILL.md`, or a **GitHub link to a skill folder** (`/api/skill-url`: only
+  api.github.com and raw.githubusercontent.com are contacted, text files only,
+  at most 40 files / 400 KB). **Copy link to this result** makes a URL that
+  reopens the page and reruns the scan. The retired `/playground` and
+  `/repository` pages were removed (their URLs redirect to `/playground-v4` and
+  `/repository-v2`). Set `GITHUB_TOKEN` on the deployment for GitHub's higher
+  API rate limit; without it, link checks are limited to 60 an hour per server IP.
 - Hosted repository scans no longer time out: the serverless bundle now ships
   the parser's `.wasm` files, and a missing parser falls back instead of
   hanging.
