@@ -1,6 +1,6 @@
 # PromptSonar
 
-**A static security scanner for MCP configs, agent instructions and prompts.**
+**A static security scanner for MCP configs, agent skills, agent instructions and prompts.**
 It shows what your AI tooling can reach — shell, filesystem, network, secrets — before it ships.
 Local, deterministic, zero LLM calls.
 
@@ -41,12 +41,37 @@ Root Cause: MCP Tool Poisoning
 
 ![PromptSonar playground showing a vulnerable prompt failing security checks](docs/assets/playground-faulty.png)
 
+## Measured on real malware
+
+Version 1.6.0 was scored against real malicious agent skills (100 skills from
+the 2026 ClawHavoc campaign on ClawHub, via the MalSkills dataset) and against
+published clean skills pinned to commits. Each number below comes from one
+scoring run made before the result was looked at. The full method, including
+where other tools do better, is in the
+[agent-skill benchmark](benchmarks/skills/).
+
+| | PromptSonar `repo` | Cisco skill-scanner | NVIDIA SkillSpector (`--no-llm`) |
+|---|---|---|---|
+| Real malicious skills caught (held-out half, 63) | 58 | 55 | **60** |
+| Benign ClawHub skills flagged (49) | **1** | 7 | 18 |
+| Published clean skills flagged, sealed set 1 (343) | 32 (9.3%) | **17 (5%)** | — |
+| Published clean skills flagged, sealed set 2 (195) | **19 (9.7%)** | 29 (14.9%) | — |
+| Seconds per skill | **~0.3** | ~5–7 | ~10 |
+
+The same malware rewritten to avoid scanners (base64 split across variables,
+gzip, hex escapes, `${IFS}`, `c\url`, PowerShell `-EncodedCommand` and other
+tricks) got past PromptSonar 29% and then 56% of the time in two rounds, each
+scored before any fix. Both rounds are now caught (664 of 669 variants); those
+are development numbers, not held-out ones. A skill counts as flagged when its
+worst finding is HIGH or CRITICAL.
+
 -----
 
 ## What it finds
 
 - **MCP configs** with plain-HTTP or raw-IP endpoints, hardcoded tokens, host credential passthrough, unpinned `npx`/`uvx` packages, root filesystem or shell scope, auto-approval, wildcard permissions, and tool descriptions that carry injected instructions — each scored into a per-server **MCP Risk Score**.
 - **Execution paths** from untrusted input through agents, tools and MCP servers to privileged actions (shell, filesystem, network, secrets), with the evidence, a confidence level and the root cause.
+- **Malicious agent skills** (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `.cursorrules` and the files they bundle): credential theft, download-and-execute however it is encoded, password-protected "prerequisite" downloads, commands from paste sites, approval bypass and hidden instructions. Quoted attack examples in security write-ups are reported as MEDIUM, not CRITICAL.
 - **Prompt injection and jailbreak strings** committed into prompt templates and agent instructions, including hidden Unicode, zero-width, homoglyph and Base64 obfuscation.
 - **Hardcoded secrets** — API keys, tokens, passwords — in prompts and configs.
 - **Unsafe tool and RAG instructions** that grant broad access or pass raw user input.
