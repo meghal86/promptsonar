@@ -67429,7 +67429,8 @@ var require_codeThreats = __commonJS({
       }
       threats.push(...deliveryThreats(lines));
       const lineOf = (offset) => content.slice(0, offset).split(/\r?\n/).length;
-      const wildcard = /^allowed-tools:\s*(?:\[\s*)?["']?(?:\*|Bash\(\s*\*\s*\))["']?/im.exec(content);
+      const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1] ?? "";
+      const wildcard = /^allowed-tools:\s*(?:\[\s*)?["']?(?:\*|Bash\(\s*\*\s*\))["']?/im.exec(frontmatter);
       if (wildcard) {
         threats.push({
           ruleId: "sec_wildcard_tool_permission",

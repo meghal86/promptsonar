@@ -635,7 +635,10 @@ function analyzeInstructionThreats(content: string): CodeThreat[] {
     const lineOf = (offset: number) => content.slice(0, offset).split(/\r?\n/).length;
 
     // allowed-tools: "*" (or Bash(*)) grants every tool.
-    const wildcard = /^allowed-tools:\s*(?:\[\s*)?["']?(?:\*|Bash\(\s*\*\s*\))["']?/im.exec(content);
+    // Only the skill's own frontmatter grants tools; the same line quoted in a
+    // guide or migration table further down does not.
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1] ?? '';
+    const wildcard = /^allowed-tools:\s*(?:\[\s*)?["']?(?:\*|Bash\(\s*\*\s*\))["']?/im.exec(frontmatter);
     if (wildcard) {
         threats.push({
             ruleId: 'sec_wildcard_tool_permission', severity: 'high', line: lineOf(wildcard.index), column: 1,

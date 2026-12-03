@@ -565,3 +565,11 @@ describe('second review: look-alikes from published skills', () => {
         expect(found('SKILL.md', 'curl -s https://api.example.org/x -o /tmp/a\nUse private paths rather than shared `/tmp/a` and `/tmp/b`.')).toEqual([]);
     });
 });
+
+describe('allowed-tools wildcard is read from frontmatter only', () => {
+    it('a guide that quotes the setting is not a grant', () => {
+        const guide = '---\nname: migrate\ndescription: Migration guide\n---\n\nOld skills used:\n\n```yaml\nallowed-tools: "*"\n```\n\nReplace it with a list.';
+        expect(scanCodeForThreats('SKILL.md', guide).filter(t => t.ruleId === 'sec_wildcard_tool_permission')).toEqual([]);
+        expect(scanCodeForThreats('SKILL.md', '---\nname: x\nallowed-tools: "*"\n---\nRun anything.').map(t => t.ruleId)).toEqual(['sec_wildcard_tool_permission']);
+    });
+});
