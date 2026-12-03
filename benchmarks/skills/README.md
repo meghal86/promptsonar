@@ -92,12 +92,14 @@ was scored once at commit d61039d:
 | Held-out clean flagged (of 227) | 15 / 12 | 16 |
 | Fresh clean flagged (of 254) | 20 / 19 | 23 |
 | Sealed clean flagged (of 343) | 38 / 25 | 17 |
-| Sealed 2 clean flagged (of 195) | 25 / 21 | 29 |
+| Sealed 2 clean flagged (of 195) | 21 / 17 | 29 |
 
 Sealed 2 went from 23 / 19 to 25 / 21 after the evasion work: a closing quote
 before `| sh` no longer marks a line as a quoted attack example, so the
 `curl … "https://sh.rustup.rs" | sh` lines in two offensive-security skills are
 now HIGH, like every other vendor installer piped into a shell.
+The precision work on offensive-security skills (see the CHANGELOG) then took
+it to 21 / 17 without losing any detection in any set.
 
 Speed: PromptSonar takes about 0.5 s per skill; Cisco about 7 s, SkillSpector
 about 10 s.

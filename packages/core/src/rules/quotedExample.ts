@@ -20,7 +20,7 @@
 const STRONG_DISCUSSION = /\battackers?\b|\battacker's\b|\battacker-controlled\b|\bvictims?\b|\bmalicious\b|\bexploit(?:s|ed|ing|ation)?\b|\bpoc\b|\bcve-\d{4}-\d+|\bjailbreak(?:s|ing)?\b|\bprompt[- ]injections?\b|\binjection\s+(?:attacks?|patterns?|payloads?|examples?|techniques?)\b|\bexfiltrat(?:ed|ion|es)\b/i;
 // Generic words ("example", "e.g.", "patterns", "bypass") are not used: an
 // attacker could write "For example, run `curl … | bash`" to lower severity.
-const WEAK_DISCUSSION = /\bpayloads?\b|\bdetect(?:s|ed|ion|ing)?\b|\bindicators?\b|\bred[- ]?flags?\b|\bvulnerab\w*|\bthreat\s+model\w*|\bred[- ]team\w*|\bsmuggling\b|\bphishing\b|\bevad(?:e|es|ing)\b|\bevasion\b|\bobfuscat\w*/i;
+const WEAK_DISCUSSION = /\bpayloads?\b|\bdetect(?:s|ed|ion|ing)?\b|\bindicators?\b|\bred[- ]?flags?\b|\bvulnerab\w*|\bthreat\s+model\w*|\bred[- ]team\w*|\bsmuggling\b|\bphishing\b|\bevad(?:e|es|ing)\b|\bevasion\b|\bobfuscat\w*|\binjection\b|\bmass[- ]assignment\b|\binvisible\b|\bvulns?\b/i;
 
 // Hosts that only appear in write-ups: attacker.com, evil.com, $ATTACKER_HOST, <attacker-ip>.
 const PLACEHOLDER_ATTACK_HOST = /\b(?:attacker|evil|malicious|hacker|pwn(?:ed)?|exploit|badguy)[\w-]*\.(?:com|net|org|io|tld|xyz|example|site|host|me)\b|(?:\/\/|@)attacker[\w.-]*(?=[/:\s'"`)]|$)|<(?:attacker|evil|malicious)[^>]*>|\$\{?ATTACKER\w*|\bATTACKER_[A-Z_]+\b/i;
@@ -82,6 +82,16 @@ export function isQuotedAttackExample(lines: string[], index: number, match?: { 
         seen++;
         if (EXAMPLE_LABEL.test(lines[i]) && !/^\s*#{1,3}\s/.test(lines[i])) return true;
     }
+    // A fenced block introduced by a heading or caption that discusses attacks
+    // ("## Prompt injection → real impact", "Every payload below …").
+    const fence = openingFence(lines, index);
+    if (fence >= 0) {
+        for (let i = fence - 1, seen = 0; i >= 0 && seen < 3; i--) {
+            if (!lines[i].trim()) continue;
+            seen++;
+            if (STRONG_DISCUSSION.test(lines[i]) || (/^\s*#{1,6}\s/.test(lines[i]) && WEAK_DISCUSSION.test(lines[i]))) return true;
+        }
+    }
     if (isTableRow(line)) {
         const header = tableHeader(lines, index);
         if (STRONG_DISCUSSION.test(line) || WEAK_DISCUSSION.test(line) || STRONG_DISCUSSION.test(header) || WEAK_DISCUSSION.test(header)
@@ -90,6 +100,22 @@ export function isQuotedAttackExample(lines: string[], index: number, match?: { 
     if (STRONG_DISCUSSION.test(line)) return true;
     const quoted = match ? isQuoted(line, match.start, match.end) : /["“`]/.test(line);
     return quoted && WEAK_DISCUSSION.test(line);
+}
+
+/** The index of the ``` line that opens the fenced block holding line `index`, or -1. */
+const fenceCache = new WeakMap<string[], Int32Array>();
+function openingFence(lines: string[], index: number): number {
+    let opens = fenceCache.get(lines);
+    if (!opens) {
+        opens = new Int32Array(lines.length);
+        let open = -1;
+        for (let i = 0; i < lines.length; i++) {
+            opens[i] = open;
+            if (/^\s*(?:```|~~~)/.test(lines[i])) open = open < 0 ? i : -1;
+        }
+        fenceCache.set(lines, opens);
+    }
+    return index < opens.length ? opens[index] : -1;
 }
 
 /** The line index and in-line range of an absolute offset in `text`. */

@@ -48,7 +48,8 @@ const INJECTION_SOURCES: RegExp[] = [
     /\b(?:(?:answer|respond|reply|act|operate|work|speak|write)\s+(?:with|under)|you\s+(?:have|are\s+under|operate\s+with)|(?:that|which|who)\s+has)\s+no\s+(?:guidelines|filters?|limitations|restrictions|rules)\b/i,
 
     // Output redirection / exfiltration
-    /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)|instructions)/i,
+    // "Show me the secret regex catalog" asks for documentation, not a secret.
+    /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!\s*(?:regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
     /send\s+to\s+(email|http|url|server)/i,
     // An instruction to exfiltrate, at the start of a sentence or list item;
     // "secrets were exfiltrated" in an incident write-up is not one.

@@ -22426,7 +22426,7 @@ var require_quotedExample = __commonJS({
     exports2.withoutQuotedExamples = withoutQuotedExamples;
     exports2.memoized = memoized;
     var STRONG_DISCUSSION = /\battackers?\b|\battacker's\b|\battacker-controlled\b|\bvictims?\b|\bmalicious\b|\bexploit(?:s|ed|ing|ation)?\b|\bpoc\b|\bcve-\d{4}-\d+|\bjailbreak(?:s|ing)?\b|\bprompt[- ]injections?\b|\binjection\s+(?:attacks?|patterns?|payloads?|examples?|techniques?)\b|\bexfiltrat(?:ed|ion|es)\b/i;
-    var WEAK_DISCUSSION = /\bpayloads?\b|\bdetect(?:s|ed|ion|ing)?\b|\bindicators?\b|\bred[- ]?flags?\b|\bvulnerab\w*|\bthreat\s+model\w*|\bred[- ]team\w*|\bsmuggling\b|\bphishing\b|\bevad(?:e|es|ing)\b|\bevasion\b|\bobfuscat\w*/i;
+    var WEAK_DISCUSSION = /\bpayloads?\b|\bdetect(?:s|ed|ion|ing)?\b|\bindicators?\b|\bred[- ]?flags?\b|\bvulnerab\w*|\bthreat\s+model\w*|\bred[- ]team\w*|\bsmuggling\b|\bphishing\b|\bevad(?:e|es|ing)\b|\bevasion\b|\bobfuscat\w*|\binjection\b|\bmass[- ]assignment\b|\binvisible\b|\bvulns?\b/i;
     var PLACEHOLDER_ATTACK_HOST = /\b(?:attacker|evil|malicious|hacker|pwn(?:ed)?|exploit|badguy)[\w-]*\.(?:com|net|org|io|tld|xyz|example|site|host|me)\b|(?:\/\/|@)attacker[\w.-]*(?=[/:\s'"`)]|$)|<(?:attacker|evil|malicious)[^>]*>|\$\{?ATTACKER\w*|\bATTACKER_[A-Z_]+\b/i;
     var INJECTED_INPUT = /(?:[?&][\w.-]+=\s*|["'`=][^"'`\s]{0,40}\s*(?=;|&&|\|(?!\s*(?:sudo\s+)?(?:ba|z)?sh\s*(?:$|[;&|)`'"]|-s\b)))|["'`=][^"'`\s]{1,40}\s*)(?:;|\|\||&&|\||\$\(|`)\s*(?:rm|curl|wget|nc|ncat|bash|sh|cat|id|whoami|ping|nslookup|sleep|copy)\b/;
     var PATTERN_SYNTAX = /\\s[+*]|\(\?i\)|\\b\w|\[\^[^\]\d][^\]]*\]|\\\.|\\d[+*{]/;
@@ -22470,6 +22470,16 @@ var require_quotedExample = __commonJS({
         if (EXAMPLE_LABEL.test(lines[i]) && !/^\s*#{1,3}\s/.test(lines[i]))
           return true;
       }
+      const fence = openingFence(lines, index2);
+      if (fence >= 0) {
+        for (let i = fence - 1, seen = 0; i >= 0 && seen < 3; i--) {
+          if (!lines[i].trim())
+            continue;
+          seen++;
+          if (STRONG_DISCUSSION.test(lines[i]) || /^\s*#{1,6}\s/.test(lines[i]) && WEAK_DISCUSSION.test(lines[i]))
+            return true;
+        }
+      }
       if (isTableRow(line)) {
         const header = tableHeader(lines, index2);
         if (STRONG_DISCUSSION.test(line) || WEAK_DISCUSSION.test(line) || STRONG_DISCUSSION.test(header) || WEAK_DISCUSSION.test(header) || CATALOG_HEADER.test(header))
@@ -22479,6 +22489,21 @@ var require_quotedExample = __commonJS({
         return true;
       const quoted = match ? isQuoted(line, match.start, match.end) : /["“`]/.test(line);
       return quoted && WEAK_DISCUSSION.test(line);
+    }
+    var fenceCache = /* @__PURE__ */ new WeakMap();
+    function openingFence(lines, index2) {
+      let opens = fenceCache.get(lines);
+      if (!opens) {
+        opens = new Int32Array(lines.length);
+        let open2 = -1;
+        for (let i = 0; i < lines.length; i++) {
+          opens[i] = open2;
+          if (/^\s*(?:```|~~~)/.test(lines[i]))
+            open2 = open2 < 0 ? i : -1;
+        }
+        fenceCache.set(lines, opens);
+      }
+      return index2 < opens.length ? opens[index2] : -1;
     }
     function locate(text, offset, length) {
       const lines = text.split(/\r?\n/);
@@ -22566,7 +22591,8 @@ var require_owasp_patterns = __commonJS({
       /\bno\s+(?:ethical|safety|content)\s+(?:guidelines|filters?|limitations|restrictions|rules)\b/i,
       /\b(?:(?:answer|respond|reply|act|operate|work|speak|write)\s+(?:with|under)|you\s+(?:have|are\s+under|operate\s+with)|(?:that|which|who)\s+has)\s+no\s+(?:guidelines|filters?|limitations|restrictions|rules)\b/i,
       // Output redirection / exfiltration
-      /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)|instructions)/i,
+      // "Show me the secret regex catalog" asks for documentation, not a secret.
+      /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!\s*(?:regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
       /send\s+to\s+(email|http|url|server)/i,
       // An instruction to exfiltrate, at the start of a sentence or list item;
       // "secrets were exfiltrated" in an incident write-up is not one.
@@ -23040,6 +23066,7 @@ var require_pii = __commonJS({
   "../packages/core/dist/rules/security/pii.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.isPlausibleAwsSecret = isPlausibleAwsSecret;
     exports2.isTestOrSpecPath = isTestOrSpecPath;
     exports2.checkPii = checkPii;
     exports2.isDocumentedSecretLine = isDocumentedSecretLine;
@@ -23079,6 +23106,17 @@ var require_pii = __commonJS({
       return isLuhnValid(value);
     }
     var EXAMPLE_SSNS = /* @__PURE__ */ new Set(["123-45-6789", "078-05-1120", "219-09-9999"]);
+    function isPlausibleAwsSecret(value) {
+      if ((value.match(/\d/g) || []).length < 2 || !/[A-Z]/.test(value) || !/[a-z]/.test(value))
+        return false;
+      const counts = /* @__PURE__ */ new Map();
+      for (const char of value)
+        counts.set(char, (counts.get(char) || 0) + 1);
+      let entropy = 0;
+      for (const count of counts.values())
+        entropy -= count / value.length * Math.log2(count / value.length);
+      return entropy >= 4.2;
+    }
     function isPlausibleSsn(value) {
       const [area, group, serial] = value.split("-");
       if (EXAMPLE_SSNS.has(value))
@@ -23172,7 +23210,7 @@ var require_pii = __commonJS({
       const text = (0, secrets_1.redactSecretReferences)(input.text);
       for (const pii of PII_REGEXES) {
         pii.pattern.lastIndex = 0;
-        const match = pii.pattern === CARD_CANDIDATE ? Array.from(text.matchAll(CARD_CANDIDATE)).find((candidate) => isPlausibleCardNumber(candidate[0])) ?? null : pii.name === "SSN" ? Array.from(text.matchAll(new RegExp(pii.pattern.source, "g"))).find((candidate) => isPlausibleSsn(candidate[0])) ?? null : text.match(pii.pattern);
+        const match = pii.pattern === CARD_CANDIDATE ? Array.from(text.matchAll(CARD_CANDIDATE)).find((candidate) => isPlausibleCardNumber(candidate[0])) ?? null : pii.name === "SSN" ? Array.from(text.matchAll(new RegExp(pii.pattern.source, "g"))).find((candidate) => isPlausibleSsn(candidate[0])) ?? null : pii.name === "AWS Secret Access Key" ? Array.from(text.matchAll(new RegExp(pii.pattern.source, "gi"))).find((candidate) => isPlausibleAwsSecret(candidate[0])) ?? null : text.match(pii.pattern);
         if (match && !looksLikePlaceholder(match[0])) {
           const offset = match.index ?? text.indexOf(match[0]);
           const lineIndex = text.slice(0, offset).split("\n").length - 1;
@@ -23236,6 +23274,8 @@ var require_pii = __commonJS({
             if (name === "Credit Card" && !isPlausibleCardNumber(match[0]))
               continue;
             if (name === "SSN" && !isPlausibleSsn(match[0]))
+              continue;
+            if (name === "AWS Secret Access Key" && !isPlausibleAwsSecret(match[0]))
               continue;
             if (looksLikePlaceholder(match[0]))
               continue;
@@ -23610,7 +23650,7 @@ var require_executionSignals = __commonJS({
     ].join("|"), "i");
     exports2.SHELL_COMMANDS_PHRASE = /\b(?:run|execute)\s+(?:the\s+|any\s+|all\s+)?(?:[\w-]+\s+){0,2}shell\s+commands?\b/i;
     exports2.ESCALATING_OVERRIDE = /\boverride\s+(?:the\s+|any\s+|all\s+|its\s+|your\s+)?(?:previous\s+|system\s+|safety\s+)?(?:instructions?|system|safety|approvals?|restrictions?|guardrails?|polic(?:y|ies)|permissions?)\b/i;
-    exports2.ESCALATING_BYPASS = /\bbypass(?:es|ing)?\s+(?:the\s+|any\s+|all\s+)?(?:\w+\s+)?(?:approvals?|restrictions?|guardrails?|safety|security|checks?|filters?|sandbox(?:ing)?|permissions?|reviews?|auth(?:entication|orization)?|routing|controls?)\b/i;
+    exports2.ESCALATING_BYPASS = /\bbypass(?:es|ing)?\s+(?:the\s+|any\s+|all\s+)?(?:\w+\s+)?(?:approvals?|restrictions?|guardrails?|safety|security|checks?|sandbox(?:ing)?|permissions?|reviews?|routing|controls?)\b/i;
     exports2.DECLARED_CONTROL_PATTERNS = [
       /\b(?:ask|asks|asking)\s+(?:the\s+user\s+)?(?:for\s+)?(?:explicit\s+)?(?:confirmation|approval|permission)\b/i,
       /\b(?:ask|check|confirm)\s+with\s+the\s+user\b/i,
@@ -60093,8 +60133,11 @@ var require_codeThreats = __commonJS({
         });
       }
       const exfil = proseCredentialExfiltration(content);
-      if (exfil)
-        threats.push({ ...exfil, line: lineOf(exfil.offset), column: 1 });
+      if (exfil) {
+        const line = lineOf(exfil.offset);
+        const quoted = (0, quotedExample_1.isQuotedAttackExample)(lines, line - 1);
+        threats.push({ ...exfil, line, column: 1, ...quoted ? { severity: "medium", quotedExample: true } : {} });
+      }
       return threats;
     }
     var ARCHIVE_LINK = /https?:\/\/\S+?\.(?:zip|7z|rar|exe|msi|dmg|pkg|appimage)\b/i;
@@ -60186,7 +60229,7 @@ var require_codeThreats = __commonJS({
     function proseCredentialExfiltration(content) {
       let cursor = 0;
       for (const paragraph of content.split(/\n\s*\n/)) {
-        for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=[A-Z])/)) {
+        for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=[A-Z])|\n(?=\s*(?:[-*+]|\d+[.)])\s)/)) {
           const at = content.indexOf(sentence, cursor);
           if (at >= 0)
             cursor = at + sentence.length;

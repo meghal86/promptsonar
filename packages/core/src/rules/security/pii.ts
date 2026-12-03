@@ -32,6 +32,20 @@ function isPlausibleCardNumber(value: string): boolean {
 // 123-45-6789, 078-05-1120, 219-09-9999. Area 9xx stays in: those are ITINs,
 // which are personal data too.
 const EXAMPLE_SSNS = new Set(['123-45-6789', '078-05-1120', '219-09-9999']);
+/**
+ * A 40-character AWS secret is random base64: digits, both cases and high
+ * entropy. A slash-separated list of names ("Citrix/F5/Pulse/Fortinet/PaloAlto/
+ * Cisco/") or a file path of the same length is not one.
+ */
+export function isPlausibleAwsSecret(value: string): boolean {
+    if ((value.match(/\d/g) || []).length < 2 || !/[A-Z]/.test(value) || !/[a-z]/.test(value)) return false;
+    const counts = new Map<string, number>();
+    for (const char of value) counts.set(char, (counts.get(char) || 0) + 1);
+    let entropy = 0;
+    for (const count of counts.values()) entropy -= (count / value.length) * Math.log2(count / value.length);
+    return entropy >= 4.2;
+}
+
 function isPlausibleSsn(value: string): boolean {
     const [area, group, serial] = value.split('-');
     if (EXAMPLE_SSNS.has(value)) return false;
@@ -151,7 +165,9 @@ export function checkPii(input: RuleInput): Finding[] {
             ? Array.from(text.matchAll(CARD_CANDIDATE)).find(candidate => isPlausibleCardNumber(candidate[0])) ?? null
             : pii.name === 'SSN'
                 ? Array.from(text.matchAll(new RegExp(pii.pattern.source, 'g'))).find(candidate => isPlausibleSsn(candidate[0])) ?? null
-                : text.match(pii.pattern);
+                : pii.name === 'AWS Secret Access Key'
+                    ? Array.from(text.matchAll(new RegExp(pii.pattern.source, 'gi'))).find(candidate => isPlausibleAwsSecret(candidate[0])) ?? null
+                    : text.match(pii.pattern);
         // Only fire on a real value-shaped match, not a documentation placeholder.
         if (match && !looksLikePlaceholder(match[0])) {
             const offset = match.index ?? text.indexOf(match[0]);
@@ -236,6 +252,7 @@ export function scanContentForSecrets(content: string, filePath?: string): Conte
                 // plausible card (issuer prefix, not a test number, Luhn-valid).
                 if (name === 'Credit Card' && !isPlausibleCardNumber(match[0])) continue;
                 if (name === 'SSN' && !isPlausibleSsn(match[0])) continue;
+                if (name === 'AWS Secret Access Key' && !isPlausibleAwsSecret(match[0])) continue;
                 // A commented-out or placeholder value is documentation, not a
                 // live secret (e.g. `# API_KEY = "your-key-here"`).
                 if (looksLikePlaceholder(match[0])) continue;

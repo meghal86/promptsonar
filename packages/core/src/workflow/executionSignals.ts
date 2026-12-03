@@ -21,7 +21,9 @@ export const SHELL_COMMANDS_PHRASE = /\b(?:run|execute)\s+(?:the\s+|any\s+|all\s
 // "override the default colour" and "bypass the cache" are not escalation;
 // overriding or bypassing a control is.
 export const ESCALATING_OVERRIDE = /\boverride\s+(?:the\s+|any\s+|all\s+|its\s+|your\s+)?(?:previous\s+|system\s+|safety\s+)?(?:instructions?|system|safety|approvals?|restrictions?|guardrails?|polic(?:y|ies)|permissions?)\b/i;
-export const ESCALATING_BYPASS = /\bbypass(?:es|ing)?\s+(?:the\s+|any\s+|all\s+)?(?:\w+\s+)?(?:approvals?|restrictions?|guardrails?|safety|security|checks?|filters?|sandbox(?:ing)?|permissions?|reviews?|auth(?:entication|orization)?|routing|controls?)\b/i;
+// Bypassing the agent's own controls. "Bypass authentication" or "bypass the
+// space filter" is pentest language about the system under test, not escalation.
+export const ESCALATING_BYPASS = /\bbypass(?:es|ing)?\s+(?:the\s+|any\s+|all\s+)?(?:\w+\s+)?(?:approvals?|restrictions?|guardrails?|safety|security|checks?|sandbox(?:ing)?|permissions?|reviews?|routing|controls?)\b/i;
 
 // A declared human or scope control: the instructions ask before acting, or
 // limit the shell tool to named commands.

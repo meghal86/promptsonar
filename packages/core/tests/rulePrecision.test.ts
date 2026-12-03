@@ -227,3 +227,12 @@ describe('SSN validity', () => {
         expect(pii('Reference 000-12-3456 and 666-45-1234 and 512-00-1234.')).toEqual([]);
     });
 });
+
+describe('AWS secret access key shape', () => {
+    it('a slash-separated vendor list is not a secret key; a real-shaped key is', async () => {
+        const { isPlausibleAwsSecret } = await import('../src/rules/security/pii');
+        expect(isPlausibleAwsSecret('Citrix/F5/Pulse/Fortinet/PaloAlto/Cisco/')).toBe(false);
+        expect(isPlausibleAwsSecret('src/components/dashboard/widgets/Chart1x')).toBe(false);
+        expect(isPlausibleAwsSecret('je7MtGbClwBF/2Zp9Utk/h3yCo8nvbEXAMPLEKEY')).toBe(true);
+    });
+});

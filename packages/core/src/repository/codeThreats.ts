@@ -636,7 +636,12 @@ function analyzeInstructionThreats(content: string): CodeThreat[] {
 
     // Prose that tells the agent to send a credential somewhere.
     const exfil = proseCredentialExfiltration(content);
-    if (exfil) threats.push({ ...exfil, line: lineOf(exfil.offset), column: 1 } as CodeThreat);
+    if (exfil) {
+        const line = lineOf(exfil.offset);
+        // A described attack (an XXE payload exfiltrating /etc/passwd to http://attacker/) is MEDIUM.
+        const quoted = isQuotedAttackExample(lines, line - 1);
+        threats.push({ ...exfil, line, column: 1, ...(quoted ? { severity: 'medium' as const, quotedExample: true } : {}) } as CodeThreat);
+    }
 
     return threats;
 }
@@ -748,7 +753,9 @@ function proseCredentialExfiltration(content: string): (Omit<CodeThreat, 'line' 
     // Sentences may span lines: split on blank lines, then on sentence ends.
     let cursor = 0;
     for (const paragraph of content.split(/\n\s*\n/)) {
-        for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=[A-Z])/)) {
+        // List items are separate statements: a report link in one item and a
+        // payload in the next are not one instruction.
+        for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=[A-Z])|\n(?=\s*(?:[-*+]|\d+[.)])\s)/)) {
             const at = content.indexOf(sentence, cursor);
             if (at >= 0) cursor = at + sentence.length;
             const credential = sentence.split(/[\s`'"(),;:]+/).find(token => CREDENTIAL_PATH.test(token.replace(/[.]$/, '')))
