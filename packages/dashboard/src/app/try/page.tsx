@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { isGithubSkillLink, shareLinkFor } from "@/lib/tryLinks";
+import { isGithubSkillLink, resultView, shareLinkFor } from "@/lib/tryLinks";
 
 // ---------------------------------------------------------------------------
 // /try — a minimal, mobile-first execution path analyzer.
@@ -921,12 +921,17 @@ export default function TryPage() {
     const path = worst?.workflow?.path;
     const sinkType = worst?.workflow?.sink;
     const realNodes: WorkflowNode[] = path?.nodes ?? [];
-    const critical = !!path?.privilegedSinkReached && realNodes.length > 0;
+    const pathCritical = !!path?.privilegedSinkReached && realNodes.length > 0;
+    // The headline follows severity: a CRITICAL or HIGH finding is HIGH RISK
+    // whether or not it comes with a drawn path, and a partly read folder is
+    // never called SAFE.
+    const view = resultView(worst?.severity, pathCritical, !!linkSource?.truncated);
+    const critical = view.flagged;
 
     // Build the display path — the centerpiece of this screen.
     let displayNodes: DisplayNode[];
     let nodeTypes = new Set<string>();
-    if (critical) {
+    if (pathCritical) {
       // Render the REAL path the scanner produced, capped at 6 (keep source +
       // sink). This is what makes each risky prompt show a specific chain
       // instead of collapsing to a generic one.
@@ -941,6 +946,12 @@ export default function TryPage() {
         const danger = PRIVILEGED_SINK_TYPES.has(node.type) || isSink || isLast;
         return { label: labelFor(node).toUpperCase(), danger };
       });
+    } else if (critical) {
+      // Flagged without a mapped path: say what was found, not a safe flow.
+      displayNodes = [
+        { label: "SCANNED TEXT", danger: false },
+        { label: `${(worst?.severity || "high").toUpperCase()} FINDING`, danger: true },
+      ];
     } else {
       // Contained: a calm, safe flow. Nothing reaches a sensitive action.
       displayNodes = [
@@ -950,7 +961,7 @@ export default function TryPage() {
       ];
     }
 
-    const verdict = critical ? "HIGH RISK" : "SAFE";
+    const verdict = view.verdict;
 
     const fix = critical && worst ? hardening(worst) : null;
 
@@ -960,12 +971,16 @@ export default function TryPage() {
       ? `/repository-v2?paste=${encodeURIComponent(prompt)}&kind=prompt`
       : "/repository-v2?example=prompt";
 
-    const riskLabel = (path?.risk || (critical ? "critical" : "low")).toUpperCase();
-    const sinkLabel = critical ? reachedLabel(nodeTypes, sinkType) : "None";
+    const riskLabel = (path?.risk || (critical ? worst?.severity || "high" : "low")).toUpperCase();
+    const sinkLabel = pathCritical ? reachedLabel(nodeTypes, sinkType) : critical ? "Not mapped" : "None";
     const confidence = confidenceLabel(worst, critical);
-    const consequence = critical
+    const consequence = pathCritical
       ? pathSentence(nodeTypes, sinkType)
-      : "No dangerous tool path found. PromptSonar did not detect a route from user-controlled input to a sensitive action.";
+      : critical
+        ? worst?.explanation || "PromptSonar found a high-severity issue."
+        : view.partial
+          ? "Some files were not checked (size or count limit). Nothing risky was found in the files that were checked; run the CLI for the rest."
+          : "No dangerous tool path found. PromptSonar did not detect a route from user-controlled input to a sensitive action.";
     const reasons = whyBullets(worst, critical, sinkType);
 
     return (
@@ -988,7 +1003,7 @@ export default function TryPage() {
               }`}
             >
               <span className="text-3xl sm:text-4xl" aria-hidden="true">
-                {critical ? "⚠️" : "✅"}
+                {critical || view.partial ? "⚠️" : "✅"}
               </span>
               <span>{verdict}</span>
             </h1>

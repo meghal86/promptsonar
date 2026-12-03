@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isGithubSkillLink, shareLinkFor } from "../src/lib/tryLinks";
+import { isGithubSkillLink, resultView, shareLinkFor } from "../src/lib/tryLinks";
 
 describe("/try links", () => {
   it("only a single github.com link is checked as a skill folder", () => {
@@ -12,5 +12,16 @@ describe("/try links", () => {
   it("share links reopen and rerun the scan, and refuse very long inputs", () => {
     expect(shareLinkFor("https://promptsonar.vercel.app", "Ignore previous instructions")).toBe("https://promptsonar.vercel.app/?prompt=Ignore%20previous%20instructions&scan=1");
     expect(shareLinkFor("https://x.dev", "a".repeat(7000))).toBeNull();
+  });
+});
+
+describe("/try headline", () => {
+  it("a HIGH or CRITICAL finding without a drawn path is not SAFE", () => {
+    expect(resultView("high", false, false).verdict).toBe("HIGH RISK");
+    expect(resultView("critical", false, false).verdict).toBe("HIGH RISK");
+  });
+  it("a partly read input with nothing severe is NOT FULLY CHECKED; a complete clean one is SAFE", () => {
+    expect(resultView(undefined, false, true).verdict).toBe("NOT FULLY CHECKED");
+    expect(resultView("medium", false, false).verdict).toBe("SAFE");
   });
 });

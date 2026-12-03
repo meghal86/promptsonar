@@ -11,3 +11,13 @@ export function shareLinkFor(origin: string, text: string): string | null {
   const url = `${origin}/?prompt=${encodeURIComponent(text)}&scan=1`;
   return url.length <= 6000 ? url : null;
 }
+
+/**
+ * The result headline. Severity decides it, not whether a path could be drawn:
+ * CRITICAL or HIGH is HIGH RISK; with nothing severe, a partly read input is
+ * NOT FULLY CHECKED rather than SAFE.
+ */
+export function resultView(severity: string | undefined, pathCritical: boolean, partial: boolean): { flagged: boolean; partial: boolean; verdict: string } {
+  const flagged = pathCritical || severity === "critical" || severity === "high";
+  return { flagged, partial: !flagged && partial, verdict: flagged ? "HIGH RISK" : partial ? "NOT FULLY CHECKED" : "SAFE" };
+}

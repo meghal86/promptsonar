@@ -5,8 +5,6 @@ import {
   loadCodeCapabilityGrammars,
   validatePromptAgainstContract
 } from '@promptsonar/core';
-import { supabase } from '@/lib/supabase';
-import { checkUsageLimit, incrementScanUsage } from '@/lib/billing';
 import { cacheRepositoryReport } from '@/lib/repositoryReportCache';
 
 const MAX_PLAYGROUND_PROMPT_CHARS = 100_000;
@@ -23,8 +21,10 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const { promptText, contractYaml, variables } = body;
-    let orgId = body.orgId;
-    const localSandbox = !orgId;
+    // This route is public and unauthenticated: every scan is an anonymous
+    // sandbox scan. A caller-supplied orgId is ignored, so a request can never
+    // read or write another organization's usage or billing (which the
+    // service-role database client would otherwise allow).
 
     if (!promptText || typeof promptText !== 'string') {
       return NextResponse.json({ error: 'promptText must be a valid string' }, { status: 400 });
@@ -35,49 +35,6 @@ export async function POST(request: Request) {
         code: 'PLAYGROUND_SCAN_TOO_LARGE',
         cli: 'npx @promptsonar/cli scan .',
       }, { status: 413 });
-    }
-
-    // 1. Resolve active Org ID
-    if (!localSandbox && !orgId) {
-      // Fetch or insert a default organization to guarantee smooth operation
-      const { data: firstOrg, error: fetchError } = await supabase
-        .from('orgs')
-        .select('id')
-        .limit(1)
-        .maybeSingle();
-
-      if (firstOrg) {
-        orgId = firstOrg.id;
-      } else {
-        const { data: newOrg, error: insertError } = await supabase
-          .from('orgs')
-          .insert({ name: 'Default Sandbox Org' })
-          .select('id')
-          .single();
-
-        if (newOrg) {
-          orgId = newOrg.id;
-        } else {
-          console.error('[Playground API] Failed to resolve org:', insertError);
-          orgId = 'e3b0c442-98fc-4c14-b251-1234567890ab'; // Fallback uuid
-        }
-      }
-    }
-
-    // 2. Enforce Scan limit check (Free limit: 50 scans/mo max)
-    if (!localSandbox) {
-      const scanLimit = await checkUsageLimit(orgId, 'scan');
-      if (!scanLimit.allowed) {
-        return NextResponse.json({ error: scanLimit.reason }, { status: 403 });
-      }
-    }
-
-    // 3. Optional: Enforce Policy/Contract limits (Disabled on Free plan)
-    if (!localSandbox && contractYaml && contractYaml.trim().length > 0) {
-      const policyLimit = await checkUsageLimit(orgId, 'policy');
-      if (!policyLimit.allowed) {
-        return NextResponse.json({ error: policyLimit.reason }, { status: 403 });
-      }
     }
 
     // 4. Static Evaluation: prompt rules plus the skill/instruction threat rules
@@ -161,11 +118,6 @@ export async function POST(request: Request) {
       dollarsSavedPer10kCalls: 0
     };
 
-    // 8. Increment monthly scan usage count in DB
-    if (!localSandbox) {
-      await incrementScanUsage(orgId);
-    }
-
     return NextResponse.json({
       score: evaluation.score,
       status: evaluation.status,
@@ -175,7 +127,7 @@ export async function POST(request: Request) {
       crossModelResult,
       compression,
       roi,
-      mode: localSandbox ? 'local-sandbox' : 'tracked'
+      mode: 'local-sandbox'
     });
   } catch (err: any) {
     console.error("Playground API error:", err);
