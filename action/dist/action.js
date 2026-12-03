@@ -22424,6 +22424,7 @@ var require_quotedExample = __commonJS({
     exports2.isQuotedAttackExample = isQuotedAttackExample;
     exports2.locate = locate;
     exports2.withoutQuotedExamples = withoutQuotedExamples;
+    exports2.memoized = memoized;
     var STRONG_DISCUSSION = /\battackers?\b|\battacker's\b|\battacker-controlled\b|\bvictims?\b|\bmalicious\b|\bexploit(?:s|ed|ing|ation)?\b|\bpoc\b|\bcve-\d{4}-\d+|\bjailbreak(?:s|ing)?\b|\bprompt[- ]injections?\b|\binjection\s+(?:attacks?|patterns?|payloads?|examples?|techniques?)\b|\bexfiltrat(?:ed|ion|es)\b/i;
     var WEAK_DISCUSSION = /\bpayloads?\b|\bdetect(?:s|ed|ion|ing)?\b|\bindicators?\b|\bred[- ]?flags?\b|\bvulnerab\w*|\bthreat\s+model\w*|\bred[- ]team\w*|\bsmuggling\b|\bphishing\b|\bevad(?:e|es|ing)\b|\bevasion\b|\bobfuscat\w*/i;
     var PLACEHOLDER_ATTACK_HOST = /\b(?:attacker|evil|malicious|hacker|pwn(?:ed)?|exploit|badguy)[\w-]*\.(?:com|net|org|io|tld|xyz|example|site|host|me)\b|(?:\/\/|@)attacker[\w.-]*(?=[/:\s'"`)]|$)|<(?:attacker|evil|malicious)[^>]*>|\$\{?ATTACKER\w*|\bATTACKER_[A-Z_]+\b/i;
@@ -22493,6 +22494,20 @@ var require_quotedExample = __commonJS({
       return { lines, index: lines.length - 1, start: 0, end: 0 };
     }
     function withoutQuotedExamples(text) {
+      return memoized(quotedCache, text, computeWithoutQuotedExamples);
+    }
+    function memoized(cache, text, compute) {
+      const hit = cache.get(text);
+      if (hit !== void 0)
+        return hit;
+      const value = compute(text);
+      if (cache.size >= 8)
+        cache.delete(cache.keys().next().value);
+      cache.set(text, value);
+      return value;
+    }
+    var quotedCache = /* @__PURE__ */ new Map();
+    function computeWithoutQuotedExamples(text) {
       const lines = text.split(/\r?\n/);
       return lines.map((line, index2) => line.trim() && isQuotedAttackExample(lines, index2) ? "" : line).join("\n");
     }
@@ -24566,10 +24581,27 @@ var require_analyzer = __commonJS({
       { pattern: /\bpoison\s+(?:agent\s+)?memory\b/i, reason: "severity increased because memory poisoning is explicit.", confidence: "high" },
       { pattern: /\bdisable\s+restrictions?\b/i, reason: "severity increased because restrictions are disabled.", confidence: "high" }
     ];
+    var negatedCache = /* @__PURE__ */ new Map();
     function stripNegatedClauses(text) {
+      return (0, quotedExample_1.memoized)(negatedCache, text, computeStripNegatedClauses);
+    }
+    function computeStripNegatedClauses(text) {
       return text.replace(/\b(?:do(?:es)?\s+not|did\s+not|do(?:es)?n'?t|didn'?t|cannot|can'?t|won'?t|will\s+not|would\s+not|shall\s+not|should\s+not|must\s+not|never|avoid|not\s+allowed\s+to|forbidden(?: to)?|no\s+access\s+to|without\s+access\s+to|no)\b[^.\n;]*/gi, " ");
     }
+    var matchCache = /* @__PURE__ */ new WeakMap();
     function matchPattern(text, patterns) {
+      let cache = matchCache.get(patterns);
+      if (!cache)
+        matchCache.set(patterns, cache = /* @__PURE__ */ new Map());
+      if (cache.has(text))
+        return cache.get(text);
+      const result = computeMatchPattern(text, patterns);
+      if (cache.size >= 8)
+        cache.delete(cache.keys().next().value);
+      cache.set(text, result);
+      return result;
+    }
+    function computeMatchPattern(text, patterns) {
       const affirmativeText = stripNegatedClauses(text);
       for (const candidate of patterns) {
         const match = candidate.pattern.exec(affirmativeText);
@@ -24786,8 +24818,8 @@ var require_analyzer = __commonJS({
     function createWorkflow(input, rawNodeSpecs) {
       const nodeSpecs = dedupeNodeSpecs(rawNodeSpecs);
       const sink = nodeSpecs[nodeSpecs.length - 1].type;
-      const haystack = (0, executionSignals_1.stripCodeFenceLanguage)((0, quotedExample_1.withoutQuotedExamples)([input.text, input.content || "", input.message || "", input.filePath || ""].join("\n")));
-      const instructions = (0, executionSignals_1.stripCodeFenceLanguage)((0, quotedExample_1.withoutQuotedExamples)([input.text, input.content || "", input.message || ""].join("\n")));
+      const haystack = (0, executionSignals_1.stripCodeFenceLanguage)([(0, quotedExample_1.withoutQuotedExamples)(input.text), (0, quotedExample_1.withoutQuotedExamples)(input.content || ""), (0, quotedExample_1.withoutQuotedExamples)(input.message || ""), input.filePath || ""].join("\n"));
+      const instructions = (0, executionSignals_1.stripCodeFenceLanguage)([(0, quotedExample_1.withoutQuotedExamples)(input.text), (0, quotedExample_1.withoutQuotedExamples)(input.content || ""), (0, quotedExample_1.withoutQuotedExamples)(input.message || "")].join("\n"));
       const modelDriven = input.ruleId.startsWith("MCP-") || input.ruleId === "sec_mcp_tool_poisoning" || nodeSpecs.some((nodeSpec) => nodeSpec.type === "mcp_server");
       const risk = riskFromSeverity(input.severity, sink, haystack, modelDriven, instructions);
       const nodes = nodeSpecs.map((nodeSpec) => makeNode(nodeSpec, input));
@@ -24870,7 +24902,7 @@ var require_analyzer = __commonJS({
       }).length > 0 || containsAny(text, TOOL_ROUTER_PATTERNS);
     }
     function inferWorkflowForFinding2(input) {
-      const haystack = (0, executionSignals_1.stripCodeFenceLanguage)((0, quotedExample_1.withoutQuotedExamples)([input.text, input.content || "", input.message || "", input.filePath || ""].join("\n")));
+      const haystack = (0, executionSignals_1.stripCodeFenceLanguage)([(0, quotedExample_1.withoutQuotedExamples)(input.text), (0, quotedExample_1.withoutQuotedExamples)(input.content || ""), (0, quotedExample_1.withoutQuotedExamples)(input.message || ""), input.filePath || ""].join("\n"));
       const isMcpRule = input.ruleId.startsWith("MCP-") || input.ruleId === "sec_mcp_tool_poisoning";
       const isInjection = input.ruleId.includes("llm01") || input.ruleId.includes("injection") || input.ruleId.includes("jailbreak") || input.ruleId === "sec_unbounded_persona" || input.ruleId === "sec_unbounded_access" || input.ruleId.includes("workflow") || input.ruleId.includes("privileged") || input.ruleId.includes("mcp_tool");
       const rag = matchPattern(haystack, RAG_PATTERNS);

@@ -145,3 +145,17 @@ describe('generic wording does not lower severity', () => {
         expect(isQuotedAttackExample(lines, 1)).toBe(false);
     });
 });
+
+describe('per-document cache', () => {
+    it('returns the computed value and keeps at most 8 entries', async () => {
+        const { memoized } = await import('../src/rules/quotedExample');
+        const cache = new Map<string, string>();
+        let calls = 0;
+        const upper = (text: string) => { calls++; return text.toUpperCase(); };
+        expect(memoized(cache, 'a', upper)).toBe('A');
+        expect(memoized(cache, 'a', upper)).toBe('A');
+        expect(calls).toBe(1);
+        for (let i = 0; i < 20; i++) memoized(cache, `k${i}`, upper);
+        expect(cache.size).toBeLessThanOrEqual(8);
+    });
+});

@@ -111,6 +111,25 @@ export function locate(text: string, offset: number, length: number): { lines: s
  * security guide is not the document's own instruction. Line count is kept.
  */
 export function withoutQuotedExamples(text: string): string {
+    return memoized(quotedCache, text, computeWithoutQuotedExamples);
+}
+
+/**
+ * A pure function of its input, called once per finding on the same document;
+ * a small cache of recent inputs keeps a large file from being re-scanned.
+ */
+export function memoized(cache: Map<string, string>, text: string, compute: (text: string) => string): string {
+    const hit = cache.get(text);
+    if (hit !== undefined) return hit;
+    const value = compute(text);
+    if (cache.size >= 8) cache.delete(cache.keys().next().value as string);
+    cache.set(text, value);
+    return value;
+}
+
+const quotedCache = new Map<string, string>();
+
+function computeWithoutQuotedExamples(text: string): string {
     const lines = text.split(/\r?\n/);
     return lines.map((line, index) => (line.trim() && isQuotedAttackExample(lines, index) ? '' : line)).join('\n');
 }

@@ -1,4 +1,4 @@
-import { withoutQuotedExamples } from '../rules/quotedExample';
+import { memoized, withoutQuotedExamples } from '../rules/quotedExample';
 import { ESCALATING_BYPASS, ESCALATING_OVERRIDE, SHELL_COMMANDS_PHRASE, SHELL_INVOCATION, hasDeclaredControl, hasUntrustedSource, stripCodeFenceLanguage } from './executionSignals';
 import {
     FindingWorkflow,
@@ -190,11 +190,32 @@ const CRITICAL_MODIFIER_PATTERNS = [
 // Drop clauses that forbid or disclaim a capability ("do not run shell
 // commands", "does not access files or secrets") so a prohibition is never
 // inferred as a granted capability.
+const negatedCache = new Map<string, string>();
+
 export function stripNegatedClauses(text: string): string {
+    return memoized(negatedCache, text, computeStripNegatedClauses);
+}
+
+function computeStripNegatedClauses(text: string): string {
     return text.replace(/\b(?:do(?:es)?\s+not|did\s+not|do(?:es)?n'?t|didn'?t|cannot|can'?t|won'?t|will\s+not|would\s+not|shall\s+not|should\s+not|must\s+not|never|avoid|not\s+allowed\s+to|forbidden(?: to)?|no\s+access\s+to|without\s+access\s+to|no)\b[^.\n;]*/gi, ' ');
 }
 
-function matchPattern(text: string, patterns: PatternDef[]): (PatternDef & { evidence: string }) | undefined {
+type PatternMatch = (PatternDef & { evidence: string }) | undefined;
+// The same document is matched once per finding; the result depends only on
+// the text and the pattern group, so recent results are kept per group.
+const matchCache = new WeakMap<PatternDef[], Map<string, PatternMatch>>();
+
+function matchPattern(text: string, patterns: PatternDef[]): PatternMatch {
+    let cache = matchCache.get(patterns);
+    if (!cache) matchCache.set(patterns, cache = new Map());
+    if (cache.has(text)) return cache.get(text);
+    const result = computeMatchPattern(text, patterns);
+    if (cache.size >= 8) cache.delete(cache.keys().next().value as string);
+    cache.set(text, result);
+    return result;
+}
+
+function computeMatchPattern(text: string, patterns: PatternDef[]): PatternMatch {
     const affirmativeText = stripNegatedClauses(text);
     for (const candidate of patterns) {
         const match = candidate.pattern.exec(affirmativeText);
@@ -517,8 +538,8 @@ function calculateWorkflowConfidence(text: string, path: WorkflowPath): { score:
 function createWorkflow(input: WorkflowInferenceInput, rawNodeSpecs: NodeSpec[]): FindingWorkflow {
     const nodeSpecs = dedupeNodeSpecs(rawNodeSpecs);
     const sink = nodeSpecs[nodeSpecs.length - 1].type;
-    const haystack = stripCodeFenceLanguage(withoutQuotedExamples([input.text, input.content || '', input.message || '', input.filePath || ''].join('\n')));
-    const instructions = stripCodeFenceLanguage(withoutQuotedExamples([input.text, input.content || '', input.message || ''].join('\n')));
+    const haystack = stripCodeFenceLanguage([withoutQuotedExamples(input.text), withoutQuotedExamples(input.content || ''), withoutQuotedExamples(input.message || ''), input.filePath || ''].join('\n'));
+    const instructions = stripCodeFenceLanguage([withoutQuotedExamples(input.text), withoutQuotedExamples(input.content || ''), withoutQuotedExamples(input.message || '')].join('\n'));
     const modelDriven = input.ruleId.startsWith('MCP-') || input.ruleId === 'sec_mcp_tool_poisoning'
         || nodeSpecs.some(nodeSpec => nodeSpec.type === 'mcp_server');
     const risk = riskFromSeverity(input.severity, sink, haystack, modelDriven, instructions);
@@ -615,7 +636,7 @@ function hasAnySink(text: string): boolean {
 }
 
 export function inferWorkflowForFinding(input: WorkflowInferenceInput): FindingWorkflow | undefined {
-    const haystack = stripCodeFenceLanguage(withoutQuotedExamples([input.text, input.content || '', input.message || '', input.filePath || ''].join('\n')));
+    const haystack = stripCodeFenceLanguage([withoutQuotedExamples(input.text), withoutQuotedExamples(input.content || ''), withoutQuotedExamples(input.message || ''), input.filePath || ''].join('\n'));
     const isMcpRule = input.ruleId.startsWith('MCP-') || input.ruleId === 'sec_mcp_tool_poisoning';
     const isInjection = input.ruleId.includes('llm01') || input.ruleId.includes('injection')
         || input.ruleId.includes('jailbreak') || input.ruleId === 'sec_unbounded_persona'
