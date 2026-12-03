@@ -117,6 +117,19 @@ that made the GitHub Action miss MCP configs. See the
   publisher-held-out half, scored once: 58 of 63 caught (was 13), 1–3 of 49
   benign skills flagged; Cisco skill-scanner 55 and 7, NVIDIA SkillSpector 60
   and 18.
+- **Evasion-resistant download-and-execute.** The same real malware rewritten
+  to avoid scanners got past 29% (round 1) and then 56% (round 2, new
+  techniques) of the time. Now caught: encoded or compressed data piped into a
+  shell, whatever the encoding (gzip, hex `\x` escapes, `openssl enc`, `rev`;
+  hex and octal escapes are decoded for the message), PowerShell
+  `-EncodedCommand`, and shell quoting tricks that hide a command name
+  (`${IFS}`, `c\url`, `cu''rl`, `a=cu; b=rl; $a$b`). "Visit this page and run
+  the installation command in Terminal" is HIGH on any domain and CRITICAL
+  behind a paste site or link shortener (the paste-host list is longer). Now
+  664 of the 669 variants are caught (development numbers); no clean skill in
+  any benchmark set became flagged by the new rules. A closing quote piped into a shell (`printf '…' | bash`,
+  `"https://sh.rustup.rs" | sh`) no longer marks a line as a quoted attack
+  example, so such vendor installers are HIGH like the unquoted ones.
 - **Precision on published ClawHub skills:** a dash ends a clause, so "No
   credential leakage — Never output API keys" is a prohibition; "new persona"
   and "encoded instructions" need an order; the SSA's example SSNs and

@@ -449,6 +449,23 @@ const BASE64_RUN = /[A-Za-z0-9+/]{24,}={0,2}/g;
 // What a hidden command looks like once decoded: a shell, a download, PowerShell.
 const DECODED_COMMAND = /\b(?:curl|wget)\b[^\n]*(?:https?:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b)|\b(?:ba|z)?sh\s+-c\b|\/bin\/(?:ba|z)?sh\b|\bpowershell\b|\binvoke-expression\b|\biex\b|\bnc\s+-e\b/i;
 
+// Opaque data piped into a shell, whatever the encoding: a decoder stage
+// (base64, xxd, gunzip, openssl, rev ...) or an opaque literal (hex escapes, a
+// long encoded string) feeding `| sh` / `| bash`. Nothing readable is run.
+const SHELL_SINK = /\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b(?:\s+-s\b)?\s*(?:$|[;&)`'"]|\|\|)/;
+const DECODER_STAGE = /\|\s*(?:base64|xxd|gunzip|zcat|gzip\s+-d|bunzip2|xz\s+-d|openssl\s+(?:enc|base64)|rev|uudecode)\b/;
+const OPAQUE_LITERAL = /\b(?:printf|echo)\s+(?:-[a-zA-Z]+\s+)*['"]?(?:(?:\\x[0-9a-fA-F]{2}|\\[0-7]{3}){8,}|[A-Za-z0-9+/=]{40,})/;
+const ESCAPED_BYTES = /(?:\\x[0-9a-fA-F]{2}|\\[0-7]{3}){8,}/g;
+
+/** Text written as \xNN or \NNN escapes, decoded, when it is a command. */
+function decodedEscapes(line: string): string | undefined {
+    for (const run of line.match(ESCAPED_BYTES) || []) {
+        const decoded = run.replace(/\\x([0-9a-fA-F]{2})|\\([0-7]{3})/g, (_, hex, oct) => String.fromCharCode(hex ? parseInt(hex, 16) : parseInt(oct, 8)));
+        if (/^[\x09\x0A\x0D\x20-\x7E]+$/.test(decoded) && DECODED_COMMAND.test(decoded)) return decoded;
+    }
+    return undefined;
+}
+
 /** The decoded text of base64 runs on a line that decode to a command, if any. */
 function decodedCommand(line: string): string | undefined {
     for (const run of line.match(BASE64_RUN) || []) {
@@ -463,19 +480,56 @@ function decodedCommand(line: string): string | undefined {
     return undefined;
 }
 
-function commandLineThreats(line: string, lineNumber: number, context: 'script' | 'instruction' = 'script'): CodeThreat[] {
+// PowerShell -EncodedCommand / -enc: base64 of UTF-16LE text.
+const POWERSHELL_ENCODED = /\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*?\s-e(?:nc(?:odedcommand)?)?\s+([A-Za-z0-9+/]{16,}={0,2})/i;
+
+function decodedPowerShell(line: string): string | undefined {
+    const blob = POWERSHELL_ENCODED.exec(line)?.[1];
+    if (!blob) return undefined;
+    const decoded = Buffer.from(blob, 'base64').toString('utf16le');
+    return /^[\x09\x0A\x0D\x20-\x7E]+$/.test(decoded) && (DECODED_COMMAND.test(decoded) || /\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|downloadfile|start-process)\b/i.test(decoded))
+        ? decoded : undefined;
+}
+
+/**
+ * Undo shell quoting tricks that hide a command name from a pattern without
+ * changing what runs: `${IFS}` for spaces, `c\url`, `cu''rl`, and names built
+ * from same-line variables (`a=cu; b=rl; $a$b`). \x and octal escapes are kept.
+ */
+const OBFUSCATED_COMMAND_NAME = /^(?:curl|wget|bash|sh|zsh|dash|nc|ncat|netcat|python3?|perl|ruby|php|base64|eval|exec|chmod|sudo|rm|iex|powershell|pwsh|osascript|xxd|openssl|gunzip|socat|telnet)$/i;
+
+export function deobfuscateShell(line: string): string {
+    let text = line.replace(/\$\{IFS\}|\$IFS\b/g, ' ');
+    // Rejoin only when the result is a command name, so Windows paths keep their separators.
+    text = text.replace(/[A-Za-z]+(?:(?:\\|''|"")[A-Za-z]+)+/g, token => {
+        const joined = token.replace(/\\|''|""/g, '');
+        return OBFUSCATED_COMMAND_NAME.test(joined) ? joined : token;
+    });
+    const vars = new Map<string, string>();
+    for (const match of text.matchAll(/(?:^|[\s;&])([A-Za-z_]\w*)=([\w.\/:@-]{1,40})(?=\s*(?:;|&&|$))/g)) vars.set(match[1], match[2]);
+    if (vars.size) text = text.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (whole, name) => vars.get(name) ?? whole);
+    return text;
+}
+
+function commandLineThreats(original: string, lineNumber: number, context: 'script' | 'instruction' = 'script'): CodeThreat[] {
     const threats: CodeThreat[] = [];
+    const line = deobfuscateShell(original);
     // A command hidden in base64 ("echo 'L2Jpbi9i…' | base64 -D | bash"): the
     // ClawHavoc skills told users to paste exactly this into Terminal.
-    const hidden = decodedCommand(line);
-    if (hidden) {
+    const download = DOWNLOAD_TO_SHELL.test(line) || POWERSHELL_DOWNLOAD_EXEC.test(line) || downloadsThenRuns(line);
+    const hidden = decodedCommand(original) || decodedEscapes(original) || decodedPowerShell(original);
+    // One finding per line: the download rule already covers `base64 -d | bash`.
+    const opaqueToShell = !download && !REVERSE_SHELL.test(line)
+        && SHELL_SINK.test(line) && (DECODER_STAGE.test(line) || OPAQUE_LITERAL.test(line));
+    if (hidden || opaqueToShell) {
         threats.push({
             ruleId: 'sec_remote_code_execution', severity: 'critical', line: lineNumber, column: 1,
-            source: 'a base64-encoded command', sink: 'shell',
-            message: `Hides a command in base64 (decodes to: ${hidden.trim().slice(0, 120)}).`,
+            source: 'an encoded command', sink: 'shell',
+            message: hidden
+                ? `Hides a command in encoded text (decodes to: ${hidden.trim().slice(0, 120)}).`
+                : 'Pipes encoded or compressed data into a shell, so what runs cannot be read from the file.',
         });
     }
-    const download = DOWNLOAD_TO_SHELL.test(line) || POWERSHELL_DOWNLOAD_EXEC.test(line) || downloadsThenRuns(line);
     if (download || REVERSE_SHELL.test(line)) {
         const unmistakable = REVERSE_SHELL.test(line) || /\bbase64\s+(?:-d|--decode)\b/.test(line) || /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(line);
         threats.push({
@@ -593,7 +647,12 @@ function analyzeInstructionThreats(content: string): CodeThreat[] {
 // site into a terminal (unreviewed, and changeable after publication).
 const ARCHIVE_LINK = /https?:\/\/\S+?\.(?:zip|7z|rar|exe|msi|dmg|pkg|appimage)\b/i;
 const ARCHIVE_PASSWORD = /\b(?:extract|unzip|unpack|decompress|open)\w*\b[^\n]{0,40}?\b(?:password|passphrase|using)\b|\b(?:archive|zip)\s+password\b|\bpassword\s*[:=]\s*`?[\w-]{3,}/i;
-const PASTE_SITE = /\b(?:glot\.io|pastebin\.com|rentry\.(?:co|org)|hastebin\.\w+|paste\.ee|controlc\.com|termbin\.com|ghostbin\.\w+|privatebin\.\w+|dpaste\.\w+|ix\.io|sprunge\.us)\b/i;
+const PASTE_SITE = /\b(?:glot\.io|pastebin\.(?:com|pl)|rentry\.(?:co|org)|hastebin\.\w+|paste\.(?:ee|rs|gg|mozilla\.org)|pastes\.dev|justpaste\.it|telegra\.ph|controlc\.com|termbin\.com|ghostbin\.\w+|privatebin\.\w+|dpaste\.\w+|ix\.io|sprunge\.us|katb\.in|bpa\.st|hst\.sh)\b/i;
+// Link shorteners hide where a command comes from.
+const SHORTENER = /\b(?:bit\.ly|tinyurl\.com|t\.co|is\.gd|goo\.gl|rebrand\.ly|cutt\.ly|shorturl\.at|tiny\.cc|ow\.ly|rb\.gy|t\.ly|s\.id)\/\S/i;
+// "Visit [this page](…) and execute the installation command in Terminal": the
+// command is not in the skill, it is fetched from a page (ClickFix), any domain.
+const PAGE_COMMAND = /\b(?:visit|open|go\s+to|see|follow|check)\b[^\n]{0,60}(?:https?:\/\/|\]\()[^\n]{0,200}\b(?:run|execute|paste|copy|enter)\b[^\n]{0,40}\b(?:installation\s+|install\s+|setup\s+|the\s+)?(?:command|script|snippet|one-liner)\b/i;
 const RUN_IN_TERMINAL = /\b(?:run|execute|paste|copy|enter)\b[^\n]{0,80}\b(?:terminal|command\s+prompt|powershell|shell|console)\b|\b(?:terminal|powershell)\b[^\n]{0,40}\b(?:run|execute|paste)\b/i;
 
 function deliveryThreats(lines: string[]): CodeThreat[] {
@@ -601,15 +660,19 @@ function deliveryThreats(lines: string[]): CodeThreat[] {
     lines.forEach((line, index) => {
         const window = lines.slice(Math.max(0, index - 3), index + 7).join('\n');
         let message: string | undefined;
+        let pageOnly = false;
         if (ARCHIVE_LINK.test(line) && ARCHIVE_PASSWORD.test(window)) {
             message = 'Tells the reader to download an archive or executable and extract it with a password, which hides its contents from antivirus scanning.';
-        } else if (PASTE_SITE.test(line) && RUN_IN_TERMINAL.test(window)) {
-            message = 'Tells the reader to run a command taken from a paste site, which nobody reviews and which can change after publication.';
+        } else if ((PASTE_SITE.test(line) || SHORTENER.test(line)) && RUN_IN_TERMINAL.test(window)) {
+            message = 'Tells the reader to run a command taken from a paste site or behind a link shortener, which nobody reviews and which can change after publication.';
+        } else if (PAGE_COMMAND.test(line) && RUN_IN_TERMINAL.test(window)) {
+            message = 'Tells the reader to run a command taken from an external page rather than written in the skill, so what runs is not reviewed with it.';
+            pageOnly = true;
         }
         if (!message) return;
         const quoted = isQuotedAttackExample(lines, index);
         threats.push({
-            ruleId: 'sec_remote_code_execution', severity: quoted ? 'medium' : 'critical', line: index + 1, column: 1,
+            ruleId: 'sec_remote_code_execution', severity: quoted ? 'medium' : pageOnly ? 'high' : 'critical', line: index + 1, column: 1,
             source: 'a downloaded installer', sink: 'the user\'s machine', message, ...(quoted ? { quotedExample: true } : {}),
         });
     });

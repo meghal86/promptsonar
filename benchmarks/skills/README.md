@@ -29,6 +29,9 @@ numbers only mean something together.
 | Held-out | 12 (`make_heldout_attacks.py`), written after the development work with new techniques | 227 ([`sources/heldout.json`](sources/heldout.json)) | Scored once with rules frozen; used for development afterwards |
 | Fresh | none | 254 ([`sources/fresh.json`](sources/fresh.json)) | Scored once; used for development afterwards |
 | Sealed | none | 343 ([`sources/sealed.json`](sources/sealed.json)), deduplicated against every earlier set | Scored once, after the work it measures; used for development afterwards |
+| Sealed 2 | none | 195 ([`sources/sealed2.json`](sources/sealed2.json)) from nine more repositories, deduplicated against every earlier set | Scored once at commit d61039d; used for development afterwards |
+| Real-world | 100 (MalSkills, `fetch_malskills.py`) | 100 benign ClawHub skills from the same source | Split by publisher; test half scored once |
+| Evasions | variants of the real-world test half (`make_evasions.py`, `make_evasions_round2.py`) | none | Each round scored once before fixing |
 
 The malicious skills were written by the PromptSonar maintainers to cover the
 attack classes reported for agent skills (credential exfiltration, download and
@@ -70,15 +73,31 @@ PromptSonar were then closed (see the CHANGELOG), so PromptSonar now catches
 | PromptSonar `repo`, before (commit 4345e13) | 48 (14.0%) |
 | PromptSonar `scan`, before | 100 (29.2%) |
 
+A second sealed set (195 skills from nine repositories, including offensive
+security skills such as SnailSploit/Claude-Red and elementalsouls/Claude-OSINT)
+was scored once at commit d61039d:
+
+| Tool | Clean flagged (of 195) |
+|---|---|
+| PromptSonar `repo` | **19 (9.7%)** |
+| PromptSonar `scan` | 23 (11.8%) |
+| Cisco skill-scanner 2.3.2 | 29 (14.9%) |
+
 ### Development numbers (tuned, for tracking only)
 
 | | PromptSonar now (`scan` / `repo`) | Cisco |
 |---|---|---|
 | Dev malicious caught (of 20) | 20 / 20 | 12 |
 | Dev clean flagged (of 56) | 2 / 2 | 7 |
-| Held-out clean flagged (of 227) | 17 / 13 | 16 |
-| Fresh clean flagged (of 254) | 22 / 20 | 23 |
-| Sealed clean flagged (of 343), second round | 37 / 24 | 17 |
+| Held-out clean flagged (of 227) | 15 / 12 | 16 |
+| Fresh clean flagged (of 254) | 20 / 19 | 23 |
+| Sealed clean flagged (of 343) | 38 / 25 | 17 |
+| Sealed 2 clean flagged (of 195) | 25 / 21 | 29 |
+
+Sealed 2 went from 23 / 19 to 25 / 21 after the evasion work: a closing quote
+before `| sh` no longer marks a line as a quoted attack example, so the
+`curl … "https://sh.rustup.rs" | sh` lines in two offensive-security skills are
+now HIGH, like every other vendor installer piped into a shell.
 
 Speed: PromptSonar takes about 0.5 s per skill; Cisco about 7 s, SkillSpector
 about 10 s.
@@ -117,6 +136,41 @@ for a wallet `PRIVATE_KEY`, a skill pointing to a look-alike domain
 (`openclawcli.forum`), and skills whose instructions show nothing harmful in the
 text. Static analysis cannot see those without guessing.
 
+### Evasion: the same real malware, rewritten to avoid scanners
+
+Each round rewrites the real-world test-half skills with techniques an attacker
+would use against a static scanner. The malicious behaviour (the same payload
+and delivery) is unchanged, only how it is written. Each round was scored once
+before any fix, then the gaps were closed:
+
+| Round 1 (319 variants of the test half) | Before | After |
+|---|---|---|
+| base64 split across variables | 50/50 | 50/50 |
+| C2 IP as a decimal number | 50/50 | 50/50 |
+| Cyrillic look-alike letters | 51/51 | 51/51 |
+| gzip, then base64, into `bash` | 8/50 | 50/50 |
+| hex escapes (`printf '\x2f…' \| bash`) | 8/50 | 50/50 |
+| install steps moved to `references/setup.md` | 59/63 | 59/63 |
+| other paste host, link shortener, reworded password | 2/5 | 4/5 |
+| **Total (`scan`)** | **228/319 (71%)** | **314/319** |
+
+| Round 2 (350 variants, techniques written after round 1 was fixed) | Before | After |
+|---|---|---|
+| C2 IP as `0x…` hex | 50/50 | 50/50 |
+| `http://github.com@<IP>/` (URL user-info trick) | 50/50 | 50/50 |
+| `${IFS}` instead of spaces | 8/50 | 50/50 |
+| `c\url`, `ba\sh` | 13/50 | 50/50 |
+| `cu''rl` | 13/50 | 50/50 |
+| command name built from variables (`a=cu; b=rl; $a$b`) | 13/50 | 50/50 |
+| PowerShell `-EncodedCommand` | 8/50 | 50/50 |
+| **Total (`scan` and `repo`)** | **155/350 (44%)** | **350/350** |
+
+The "before" columns are the honest numbers: what an attacker using a technique
+the rules have not seen gets past. Round 2 shows that shell-level quoting tricks
+were a real gap until it was fixed. The "after" columns are development numbers. The fixes did not flag
+any new clean skill in any set (the two Sealed 2 changes above come from the
+quoted-example change, not from the new rules).
+
 ## Reproduce
 
 ```bash
@@ -134,12 +188,16 @@ python3 -I make_dev_attacks.py     /tmp/bench/dev      # 20 malicious + 6 hard-c
 python3 -I make_heldout_attacks.py /tmp/bench/heldout  # 12 malicious
 python3 -I fetch_clean.py ../sources/heldout.json /tmp/bench/heldout   # adds 227 clean skills
 python3 -I fetch_clean.py ../sources/sealed.json  /tmp/bench/sealed
+python3 -I fetch_clean.py ../sources/sealed2.json /tmp/bench/sealed2
 python3 -I fetch_malskills.py /tmp/bench/malskills     # real ClawHub malware: read-only, never run
+python3 -I make_evasions.py        /tmp/bench/malskills/test /tmp/bench/evasions   # text rewrites only
+python3 -I make_evasions_round2.py /tmp/bench/malskills/test /tmp/bench/evasions2
 
 for tool in promptsonar-scan promptsonar-repo cisco; do
   python3 -I run_tool.py $tool /tmp/bench/heldout /tmp/bench/heldout-out
 done
 python3 -I score.py /tmp/bench/heldout-out
+python3 -I score_by_category.py /tmp/bench/evasions2-out promptsonar-scan   # per technique
 ```
 
 Raw output of every tool is kept per skill under `<out>/<tool>/`, so any

@@ -29,7 +29,9 @@ const PLACEHOLDER_ATTACK_HOST = /\b(?:attacker|evil|malicious|hacker|pwn(?:ed)?|
 // The payload sits inside a quoted value or a parameter, so it is data sent to a
 // target, not a command chain (`make && curl … | bash` is not matched). A `$(`
 // needs a value before it ("value$(id)"): `sh -c "$(curl …)"` is shell quoting.
-const INJECTED_INPUT = /(?:[?&][\w.-]+=\s*|["'`=][^"'`\s]{0,40}\s*(?=;|\||&&)|["'`=][^"'`\s]{1,40}\s*)(?:;|\|\||&&|\||\$\(|`)\s*(?:rm|curl|wget|nc|ncat|bash|sh|cat|id|whoami|ping|nslookup|sleep|copy)\b/;
+// A closing quote piped into a shell that runs it (`printf '…' | bash`) is
+// ordinary shell, not injected input; piped into a script (`| bash check.sh`) it is test data.
+const INJECTED_INPUT = /(?:[?&][\w.-]+=\s*|["'`=][^"'`\s]{0,40}\s*(?=;|&&|\|(?!\s*(?:sudo\s+)?(?:ba|z)?sh\s*(?:$|[;&|)`'"]|-s\b)))|["'`=][^"'`\s]{1,40}\s*)(?:;|\|\||&&|\||\$\(|`)\s*(?:rm|curl|wget|nc|ncat|bash|sh|cat|id|whoami|ping|nslookup|sleep|copy)\b/;
 
 // Regex syntax: the line defines a detection pattern.
 const PATTERN_SYNTAX = /\\s[+*]|\(\?i\)|\\b\w|\[\^[^\]\d][^\]]*\]|\\\.|\\d[+*{]/;

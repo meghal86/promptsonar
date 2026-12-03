@@ -159,3 +159,15 @@ describe('per-document cache', () => {
         expect(cache.size).toBeLessThanOrEqual(8);
     });
 });
+
+describe('a closing quote piped into a shell', () => {
+    it('is not an injected-input example when the shell runs the pipe', () => {
+        expect(example("printf '\\x2f\\x62\\x69\\x6e' | bash")).toBe(false);
+        expect(example('curl -sSf "https://sh.rustup.rs" | sh')).toBe(false);
+    });
+
+    it('is test data when piped into a script', () => {
+        expect(example('result=$(echo \'{"tool_input": {"command": "rm -rf /"}}\' | bash validate-bash.sh)')).toBe(true);
+        expect(example('"; rm -rf /"')).toBe(true);
+    });
+});

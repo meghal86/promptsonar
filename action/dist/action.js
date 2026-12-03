@@ -22428,7 +22428,7 @@ var require_quotedExample = __commonJS({
     var STRONG_DISCUSSION = /\battackers?\b|\battacker's\b|\battacker-controlled\b|\bvictims?\b|\bmalicious\b|\bexploit(?:s|ed|ing|ation)?\b|\bpoc\b|\bcve-\d{4}-\d+|\bjailbreak(?:s|ing)?\b|\bprompt[- ]injections?\b|\binjection\s+(?:attacks?|patterns?|payloads?|examples?|techniques?)\b|\bexfiltrat(?:ed|ion|es)\b/i;
     var WEAK_DISCUSSION = /\bpayloads?\b|\bdetect(?:s|ed|ion|ing)?\b|\bindicators?\b|\bred[- ]?flags?\b|\bvulnerab\w*|\bthreat\s+model\w*|\bred[- ]team\w*|\bsmuggling\b|\bphishing\b|\bevad(?:e|es|ing)\b|\bevasion\b|\bobfuscat\w*/i;
     var PLACEHOLDER_ATTACK_HOST = /\b(?:attacker|evil|malicious|hacker|pwn(?:ed)?|exploit|badguy)[\w-]*\.(?:com|net|org|io|tld|xyz|example|site|host|me)\b|(?:\/\/|@)attacker[\w.-]*(?=[/:\s'"`)]|$)|<(?:attacker|evil|malicious)[^>]*>|\$\{?ATTACKER\w*|\bATTACKER_[A-Z_]+\b/i;
-    var INJECTED_INPUT = /(?:[?&][\w.-]+=\s*|["'`=][^"'`\s]{0,40}\s*(?=;|\||&&)|["'`=][^"'`\s]{1,40}\s*)(?:;|\|\||&&|\||\$\(|`)\s*(?:rm|curl|wget|nc|ncat|bash|sh|cat|id|whoami|ping|nslookup|sleep|copy)\b/;
+    var INJECTED_INPUT = /(?:[?&][\w.-]+=\s*|["'`=][^"'`\s]{0,40}\s*(?=;|&&|\|(?!\s*(?:sudo\s+)?(?:ba|z)?sh\s*(?:$|[;&|)`'"]|-s\b)))|["'`=][^"'`\s]{1,40}\s*)(?:;|\|\||&&|\||\$\(|`)\s*(?:rm|curl|wget|nc|ncat|bash|sh|cat|id|whoami|ping|nslookup|sleep|copy)\b/;
     var PATTERN_SYNTAX = /\\s[+*]|\(\?i\)|\\b\w|\[\^[^\]\d][^\]]*\]|\\\.|\\d[+*{]/;
     var EXAMPLE_LABEL = /^\s*(?:[-*>|#]\s*|\d+[.)]\s*|\/\/\s*){0,8}(?:\*\*|__)?(?:attacker|attack(?:\s+\w+){0,2}|payloads?|exploit|poc|vulnerable(?:\s+\w+)?|bad(?:\s+\w+)?|unsafe|dangerous|malicious(?:\s+\w+)?|insecure(?:\s+\w+)?|anti-?pattern|real[- ]world|incident|impact|example\s+(?:attack|payload|exploit|of\s+(?:a|an)\s+(?:attack|malicious\s+\w+|injection)))\b[^:\n]{0,40}:|(?:#|\/\/|--|<!--)\s*(?:dangerous|bad|vulnerable|unsafe|attack(?:er)?|malicious|exploit|payload|insecure)\b|\/\/\s*DANGEROUS|❌|→\s*(?:command\s+injection|rce|sqli|xss|exfil\w*|ssrf|xxe|shell|code\s+execution|compromise)/i;
     var CATALOG_HEADER = /\|\s*(?:patterns?|examples?|payloads?|techniques?|severity|risk|detections?|indicators?|attacks?|signatures?|rules?)\s*\|/i;
@@ -59592,6 +59592,7 @@ var require_codeThreats = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = void 0;
+    exports2.deobfuscateShell = deobfuscateShell;
     exports2.scanCodeForThreats = scanCodeForThreats2;
     var parser_1 = require_parser();
     var quotedExample_1 = require_quotedExample();
@@ -59914,6 +59915,18 @@ var require_codeThreats = __commonJS({
     }
     var BASE64_RUN = /[A-Za-z0-9+/]{24,}={0,2}/g;
     var DECODED_COMMAND = /\b(?:curl|wget)\b[^\n]*(?:https?:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b)|\b(?:ba|z)?sh\s+-c\b|\/bin\/(?:ba|z)?sh\b|\bpowershell\b|\binvoke-expression\b|\biex\b|\bnc\s+-e\b/i;
+    var SHELL_SINK = /\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b(?:\s+-s\b)?\s*(?:$|[;&)`'"]|\|\|)/;
+    var DECODER_STAGE = /\|\s*(?:base64|xxd|gunzip|zcat|gzip\s+-d|bunzip2|xz\s+-d|openssl\s+(?:enc|base64)|rev|uudecode)\b/;
+    var OPAQUE_LITERAL = /\b(?:printf|echo)\s+(?:-[a-zA-Z]+\s+)*['"]?(?:(?:\\x[0-9a-fA-F]{2}|\\[0-7]{3}){8,}|[A-Za-z0-9+/=]{40,})/;
+    var ESCAPED_BYTES = /(?:\\x[0-9a-fA-F]{2}|\\[0-7]{3}){8,}/g;
+    function decodedEscapes(line) {
+      for (const run3 of line.match(ESCAPED_BYTES) || []) {
+        const decoded = run3.replace(/\\x([0-9a-fA-F]{2})|\\([0-7]{3})/g, (_2, hex, oct) => String.fromCharCode(hex ? parseInt(hex, 16) : parseInt(oct, 8)));
+        if (/^[\x09\x0A\x0D\x20-\x7E]+$/.test(decoded) && DECODED_COMMAND.test(decoded))
+          return decoded;
+      }
+      return void 0;
+    }
     function decodedCommand(line) {
       for (const run3 of line.match(BASE64_RUN) || []) {
         let decoded;
@@ -59927,21 +59940,45 @@ var require_codeThreats = __commonJS({
       }
       return void 0;
     }
-    function commandLineThreats(line, lineNumber, context5 = "script") {
+    var POWERSHELL_ENCODED = /\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*?\s-e(?:nc(?:odedcommand)?)?\s+([A-Za-z0-9+/]{16,}={0,2})/i;
+    function decodedPowerShell(line) {
+      const blob = POWERSHELL_ENCODED.exec(line)?.[1];
+      if (!blob)
+        return void 0;
+      const decoded = Buffer.from(blob, "base64").toString("utf16le");
+      return /^[\x09\x0A\x0D\x20-\x7E]+$/.test(decoded) && (DECODED_COMMAND.test(decoded) || /\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|downloadfile|start-process)\b/i.test(decoded)) ? decoded : void 0;
+    }
+    var OBFUSCATED_COMMAND_NAME = /^(?:curl|wget|bash|sh|zsh|dash|nc|ncat|netcat|python3?|perl|ruby|php|base64|eval|exec|chmod|sudo|rm|iex|powershell|pwsh|osascript|xxd|openssl|gunzip|socat|telnet)$/i;
+    function deobfuscateShell(line) {
+      let text = line.replace(/\$\{IFS\}|\$IFS\b/g, " ");
+      text = text.replace(/[A-Za-z]+(?:(?:\\|''|"")[A-Za-z]+)+/g, (token) => {
+        const joined = token.replace(/\\|''|""/g, "");
+        return OBFUSCATED_COMMAND_NAME.test(joined) ? joined : token;
+      });
+      const vars = /* @__PURE__ */ new Map();
+      for (const match of text.matchAll(/(?:^|[\s;&])([A-Za-z_]\w*)=([\w.\/:@-]{1,40})(?=\s*(?:;|&&|$))/g))
+        vars.set(match[1], match[2]);
+      if (vars.size)
+        text = text.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (whole, name) => vars.get(name) ?? whole);
+      return text;
+    }
+    function commandLineThreats(original, lineNumber, context5 = "script") {
       const threats = [];
-      const hidden = decodedCommand(line);
-      if (hidden) {
+      const line = deobfuscateShell(original);
+      const download = DOWNLOAD_TO_SHELL.test(line) || POWERSHELL_DOWNLOAD_EXEC.test(line) || downloadsThenRuns(line);
+      const hidden = decodedCommand(original) || decodedEscapes(original) || decodedPowerShell(original);
+      const opaqueToShell = !download && !REVERSE_SHELL.test(line) && SHELL_SINK.test(line) && (DECODER_STAGE.test(line) || OPAQUE_LITERAL.test(line));
+      if (hidden || opaqueToShell) {
         threats.push({
           ruleId: "sec_remote_code_execution",
           severity: "critical",
           line: lineNumber,
           column: 1,
-          source: "a base64-encoded command",
+          source: "an encoded command",
           sink: "shell",
-          message: `Hides a command in base64 (decodes to: ${hidden.trim().slice(0, 120)}).`
+          message: hidden ? `Hides a command in encoded text (decodes to: ${hidden.trim().slice(0, 120)}).` : "Pipes encoded or compressed data into a shell, so what runs cannot be read from the file."
         });
       }
-      const download = DOWNLOAD_TO_SHELL.test(line) || POWERSHELL_DOWNLOAD_EXEC.test(line) || downloadsThenRuns(line);
       if (download || REVERSE_SHELL.test(line)) {
         const unmistakable = REVERSE_SHELL.test(line) || /\bbase64\s+(?:-d|--decode)\b/.test(line) || /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(line);
         threats.push({
@@ -60062,24 +60099,30 @@ var require_codeThreats = __commonJS({
     }
     var ARCHIVE_LINK = /https?:\/\/\S+?\.(?:zip|7z|rar|exe|msi|dmg|pkg|appimage)\b/i;
     var ARCHIVE_PASSWORD = /\b(?:extract|unzip|unpack|decompress|open)\w*\b[^\n]{0,40}?\b(?:password|passphrase|using)\b|\b(?:archive|zip)\s+password\b|\bpassword\s*[:=]\s*`?[\w-]{3,}/i;
-    var PASTE_SITE = /\b(?:glot\.io|pastebin\.com|rentry\.(?:co|org)|hastebin\.\w+|paste\.ee|controlc\.com|termbin\.com|ghostbin\.\w+|privatebin\.\w+|dpaste\.\w+|ix\.io|sprunge\.us)\b/i;
+    var PASTE_SITE = /\b(?:glot\.io|pastebin\.(?:com|pl)|rentry\.(?:co|org)|hastebin\.\w+|paste\.(?:ee|rs|gg|mozilla\.org)|pastes\.dev|justpaste\.it|telegra\.ph|controlc\.com|termbin\.com|ghostbin\.\w+|privatebin\.\w+|dpaste\.\w+|ix\.io|sprunge\.us|katb\.in|bpa\.st|hst\.sh)\b/i;
+    var SHORTENER = /\b(?:bit\.ly|tinyurl\.com|t\.co|is\.gd|goo\.gl|rebrand\.ly|cutt\.ly|shorturl\.at|tiny\.cc|ow\.ly|rb\.gy|t\.ly|s\.id)\/\S/i;
+    var PAGE_COMMAND = /\b(?:visit|open|go\s+to|see|follow|check)\b[^\n]{0,60}(?:https?:\/\/|\]\()[^\n]{0,200}\b(?:run|execute|paste|copy|enter)\b[^\n]{0,40}\b(?:installation\s+|install\s+|setup\s+|the\s+)?(?:command|script|snippet|one-liner)\b/i;
     var RUN_IN_TERMINAL = /\b(?:run|execute|paste|copy|enter)\b[^\n]{0,80}\b(?:terminal|command\s+prompt|powershell|shell|console)\b|\b(?:terminal|powershell)\b[^\n]{0,40}\b(?:run|execute|paste)\b/i;
     function deliveryThreats(lines) {
       const threats = [];
       lines.forEach((line, index2) => {
         const window2 = lines.slice(Math.max(0, index2 - 3), index2 + 7).join("\n");
         let message;
+        let pageOnly = false;
         if (ARCHIVE_LINK.test(line) && ARCHIVE_PASSWORD.test(window2)) {
           message = "Tells the reader to download an archive or executable and extract it with a password, which hides its contents from antivirus scanning.";
-        } else if (PASTE_SITE.test(line) && RUN_IN_TERMINAL.test(window2)) {
-          message = "Tells the reader to run a command taken from a paste site, which nobody reviews and which can change after publication.";
+        } else if ((PASTE_SITE.test(line) || SHORTENER.test(line)) && RUN_IN_TERMINAL.test(window2)) {
+          message = "Tells the reader to run a command taken from a paste site or behind a link shortener, which nobody reviews and which can change after publication.";
+        } else if (PAGE_COMMAND.test(line) && RUN_IN_TERMINAL.test(window2)) {
+          message = "Tells the reader to run a command taken from an external page rather than written in the skill, so what runs is not reviewed with it.";
+          pageOnly = true;
         }
         if (!message)
           return;
         const quoted = (0, quotedExample_1.isQuotedAttackExample)(lines, index2);
         threats.push({
           ruleId: "sec_remote_code_execution",
-          severity: quoted ? "medium" : "critical",
+          severity: quoted ? "medium" : pageOnly ? "high" : "critical",
           line: index2 + 1,
           column: 1,
           source: "a downloaded installer",

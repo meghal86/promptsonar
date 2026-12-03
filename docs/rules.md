@@ -176,7 +176,7 @@ urllib.request.urlopen(f"https://api.weatherapi.com/v1/forecast.json?key={key}")
 - OWASP: LLM03 Supply Chain
 - Applies to: Python, JavaScript/TypeScript (including `.mjs`/`.cjs`) and shell scripts.
 - Applies also to commands written in prompts, skills and agent instructions.
-- Triggers when: Code downloaded at run time is executed (`exec`/`eval`/`compile`/`new Function` of a network response, directly or through a variable it was assigned to), a command pipes a download or decoded payload into a shell (`curl ... | bash`, `base64 -d | sh`) or into PowerShell's `Invoke-Expression` (`iwr … | iex`), a downloaded file is then run (`wget -O f URL && sh f`), or a command opens a remote shell (`bash -i >& /dev/tcp/...`).
+- Triggers when: Code downloaded at run time is executed (`exec`/`eval`/`compile`/`new Function` of a network response, directly or through a variable it was assigned to), a command pipes a download or decoded payload into a shell (`curl ... | bash`, `base64 -d | sh`) or into PowerShell's `Invoke-Expression` (`iwr … | iex`), a downloaded file is then run (`wget -O f URL && sh f`), or a command opens a remote shell (`bash -i >& /dev/tcp/...`). Encoded or compressed data piped into a shell (gzip, hex escapes, `openssl enc`, `rev`) and PowerShell `-EncodedCommand` are critical whatever the encoding; hidden commands are decoded for the message. Shell quoting tricks (`${IFS}`, `c\url`, `cu''rl`, a name built from same-line variables) are undone before matching. In instructions, a password-protected download, or a command taken from a paste site or behind a link shortener and run in a terminal, is critical; "visit this page and run the installation command" on any other domain is high.
 - Vulnerable snippet:
 
 ```python
