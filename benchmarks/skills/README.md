@@ -92,14 +92,15 @@ was scored once at commit d61039d:
 | Held-out clean flagged (of 227) | 15 / 12 | 16 |
 | Fresh clean flagged (of 254) | 20 / 19 | 23 |
 | Sealed clean flagged (of 343) | 38 / 25 | 17 |
-| Sealed 2 clean flagged (of 195) | 21 / 17 | 29 |
+| Sealed 2 clean flagged (of 195) | 20 / 16 | 29 |
 
 Sealed 2 went from 23 / 19 to 25 / 21 after the evasion work: a closing quote
 before `| sh` no longer marks a line as a quoted attack example, so the
 `curl … "https://sh.rustup.rs" | sh` lines in two offensive-security skills are
 now HIGH, like every other vendor installer piped into a shell.
 The precision work on offensive-security skills (see the CHANGELOG) then took
-it to 21 / 17 without losing any detection in any set.
+it to 21 / 17, and the review fixes of December 2026 to 20 / 16, without losing
+any detection in any set.
 
 Speed: PromptSonar takes about 0.5 s per skill; Cisco about 7 s, SkillSpector
 about 10 s.
@@ -214,5 +215,9 @@ another build, and `--label NAME` to store its results under a different name.
 - A set stops being held-out the moment its results are used to change rules.
   Say so when quoting numbers from it.
 - Report malicious caught and clean flagged together.
+- The MalSkills split is by publisher. Near-identical skills published under
+  different accounts (the same campaign family) were not checked for, so the
+  test half may share families with the development half; treat the held-out
+  real-world number as an upper bound until that is checked.
 - Add new clean sets as new manifests, deduplicated against the old ones
   (`SKILL.md` hash), and score them once before looking inside.

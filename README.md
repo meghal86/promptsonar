@@ -67,20 +67,22 @@ with its execution path:</sub>
 
 ## Measured on real malware
 
-Version 1.6.0 was scored against real malicious agent skills (100 skills from
-the 2026 ClawHavoc campaign on ClawHub, via the MalSkills dataset) and against
-published clean skills pinned to commits. Each number below comes from one
-scoring run made before the result was looked at. The full method, including
-where other tools do better, is in the
-[agent-skill benchmark](benchmarks/skills/).
+PromptSonar 1.6.0 development builds were scored against real malicious agent
+skills (100 skills from the 2026 ClawHavoc campaign on ClawHub, via the
+MalSkills dataset) and against published clean skills pinned to commits. Each
+number below is a **single scoring run on data the rules had not been tuned on,
+at the build shown**. All of these sets were used for development afterwards,
+so they are not held-out for later builds; current numbers on the same sets are
+in the [agent-skill benchmark](benchmarks/skills/), with the full method and
+where other tools do better.
 
-| | PromptSonar `repo` | Cisco skill-scanner | NVIDIA SkillSpector (`--no-llm`) |
-|---|---|---|---|
-| Real malicious skills caught (held-out half, 63) | 58 | 55 | **60** |
-| Benign ClawHub skills flagged (49) | **1** | 7 | 18 |
-| Published clean skills flagged, sealed set 1 (343) | 32 (9.3%) | **17 (5%)** | — |
-| Published clean skills flagged, sealed set 2 (195) | **19 (9.7%)** | 29 (14.9%) | — |
-| Seconds per skill | **~0.3** | ~5–7 | ~10 |
+| | PromptSonar `repo` | Cisco skill-scanner | NVIDIA SkillSpector (`--no-llm`) | Scored at |
+|---|---|---|---|---|
+| Real malicious skills caught (held-out half, 63) | 58 | 55 | **60** | Nov 2026, before the last delivery fix |
+| Benign ClawHub skills flagged (49) | **1** | 7 | 18 | same run |
+| Published clean skills flagged, sealed set 1 (343) | 32 (9.3%) | **17 (5%)** | — | commit 2d5b204 |
+| Published clean skills flagged, sealed set 2 (195) | **19 (9.7%)** | 29 (14.9%) | — | commit d61039d |
+| Seconds per skill | **~0.3** | ~5–7 | ~10 | |
 
 The same malware rewritten to avoid scanners (base64 split across variables,
 gzip, hex escapes, `${IFS}`, `c\url`, PowerShell `-EncodedCommand` and other
