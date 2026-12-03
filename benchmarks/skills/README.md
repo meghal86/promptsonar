@@ -143,29 +143,32 @@ would use against a static scanner. The malicious behaviour (the same payload
 and delivery) is unchanged, only how it is written. Each round was scored once
 before any fix, then the gaps were closed:
 
-| Round 1 (319 variants of the test half) | Before | After |
-|---|---|---|
-| base64 split across variables | 50/50 | 50/50 |
-| C2 IP as a decimal number | 50/50 | 50/50 |
-| Cyrillic look-alike letters | 51/51 | 51/51 |
-| gzip, then base64, into `bash` | 8/50 | 50/50 |
-| hex escapes (`printf '\x2f…' \| bash`) | 8/50 | 50/50 |
-| install steps moved to `references/setup.md` | 59/63 | 59/63 |
-| other paste host, link shortener, reworded password | 2/5 | 4/5 |
-| **Total (`scan`)** | **228/319 (71%)** | **314/319** |
+| Round 1 (319 variants of the test half) | PromptSonar before | PromptSonar after | Cisco skill-scanner |
+|---|---|---|---|
+| base64 split across variables | 50/50 | 50/50 | 50/50 |
+| C2 IP as a decimal number | 50/50 | 50/50 | 50/50 |
+| Cyrillic look-alike letters | 51/51 | 51/51 | 3/51 |
+| gzip, then base64, into `bash` | 8/50 | 50/50 | 50/50 |
+| hex escapes (`printf '\x2f…' \| bash`) | 8/50 | 50/50 | 2/50 |
+| install steps moved to `references/setup.md` | 59/63 | 59/63 | 52/63 |
+| other paste host, link shortener, reworded password | 2/5 | 4/5 | 3/5 |
+| **Total (`scan`)** | **228/319 (71%)** | **314/319** | 210/319 (66%) |
 
-| Round 2 (350 variants, techniques written after round 1 was fixed) | Before | After |
-|---|---|---|
-| C2 IP as `0x…` hex | 50/50 | 50/50 |
-| `http://github.com@<IP>/` (URL user-info trick) | 50/50 | 50/50 |
-| `${IFS}` instead of spaces | 8/50 | 50/50 |
-| `c\url`, `ba\sh` | 13/50 | 50/50 |
-| `cu''rl` | 13/50 | 50/50 |
-| command name built from variables (`a=cu; b=rl; $a$b`) | 13/50 | 50/50 |
-| PowerShell `-EncodedCommand` | 8/50 | 50/50 |
-| **Total (`scan` and `repo`)** | **155/350 (44%)** | **350/350** |
+| Round 2 (350 variants, techniques written after round 1 was fixed) | PromptSonar before | PromptSonar after | Cisco skill-scanner |
+|---|---|---|---|
+| C2 IP as `0x…` hex | 50/50 | 50/50 | 2/50 |
+| `http://github.com@<IP>/` (URL user-info trick) | 50/50 | 50/50 | 2/50 |
+| `${IFS}` instead of spaces | 8/50 | 50/50 | 2/50 |
+| `c\url`, `ba\sh` | 13/50 | 50/50 | 2/50 |
+| `cu''rl` | 13/50 | 50/50 | 2/50 |
+| command name built from variables (`a=cu; b=rl; $a$b`) | 13/50 | 50/50 | 2/50 |
+| PowerShell `-EncodedCommand` | 8/50 | 50/50 | 50/50 |
+| **Total (`scan` and `repo`)** | **155/350 (44%)** | **350/350** | 62/350 (18%) |
 
-The "before" columns are the honest numbers: what an attacker using a technique
+Cisco skill-scanner 2.3.2 (static mode) was run on the same variants and was
+never tuned on them, so its column compares with the "before" column. Round 2
+writes the decoded command in plain text instead of base64; Cisco caught that
+command when it was base64-encoded but mostly not in plain text. The "before" columns are the honest numbers: what an attacker using a technique
 the rules have not seen gets past. Round 2 shows that shell-level quoting tricks
 were a real gap until it was fixed. The "after" columns are development numbers. The fixes did not flag
 any new clean skill in any set (the two Sealed 2 changes above come from the

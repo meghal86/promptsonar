@@ -61,8 +61,9 @@ where other tools do better, is in the
 The same malware rewritten to avoid scanners (base64 split across variables,
 gzip, hex escapes, `${IFS}`, `c\url`, PowerShell `-EncodedCommand` and other
 tricks) got past PromptSonar 29% and then 56% of the time in two rounds, each
-scored before any fix. Both rounds are now caught (664 of 669 variants); those
-are development numbers, not held-out ones. A skill counts as flagged when its
+scored before any fix. Cisco skill-scanner, never tuned on these, missed 34% and
+82%. Both rounds are now caught by PromptSonar (664 of 669 variants); those are
+development numbers, not held-out ones. A skill counts as flagged when its
 worst finding is HIGH or CRITICAL.
 
 -----
