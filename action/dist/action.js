@@ -54968,6 +54968,7 @@ var require_analyzer2 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.detectSensitiveActions = detectSensitiveActions;
     exports2.detectFileSensitiveActions = detectFileSensitiveActions;
+    exports2.classifyRepositoryProvenance = classifyRepositoryProvenance;
     exports2.analyzeRepositoryArtifacts = analyzeRepositoryArtifacts;
     exports2.analyzeRepositoryArtifactsFromFiles = analyzeRepositoryArtifactsFromFiles;
     exports2.analyzeRepository = analyzeRepository;
