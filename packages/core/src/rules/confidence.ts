@@ -33,6 +33,7 @@ export function findingConfidence(
         ruleId === 'sec_wildcard_tool_permission' ||
         ruleId === 'sec_unpinned_remote_install' ||
         ruleId === 'sec_privilege_escalation' ||
+        ruleId === 'sec_persistence' ||
         ruleId.startsWith('MCP-')
     ) return 'HIGH';
     if (evidenceKind === 'absence') return 'LOW';

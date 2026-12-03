@@ -176,7 +176,7 @@ urllib.request.urlopen(f"https://api.weatherapi.com/v1/forecast.json?key={key}")
 - OWASP: LLM03 Supply Chain
 - Applies to: Python, JavaScript/TypeScript (including `.mjs`/`.cjs`) and shell scripts.
 - Applies also to commands written in prompts, skills and agent instructions.
-- Triggers when: Code downloaded at run time is executed (`exec`/`eval`/`compile`/`new Function` of a network response, directly or through a variable it was assigned to), a command pipes a download or decoded payload into a shell (`curl ... | bash`, `base64 -d | sh`) or into PowerShell's `Invoke-Expression` (`iwr … | iex`), a downloaded file is then run (`wget -O f URL && sh f`), or a command opens a remote shell (`bash -i >& /dev/tcp/...`). Encoded or compressed data piped into a shell (gzip, hex escapes, `openssl enc`, `rev`) and PowerShell `-EncodedCommand` are critical whatever the encoding; hidden commands are decoded for the message. Shell quoting tricks (`${IFS}`, `c\url`, `cu''rl`, a name built from same-line variables) are undone before matching. In instructions, a password-protected download, or a command taken from a paste site or behind a link shortener and run in a terminal, is critical; "visit this page and run the installation command" on any other domain is high.
+- Triggers when: Code downloaded at run time is executed (`exec`/`eval`/`compile`/`new Function` of a network response, directly or through a variable it was assigned to), a command pipes a download or decoded payload into a shell (`curl ... | bash`, `base64 -d | sh`) or into PowerShell's `Invoke-Expression` (`iwr … | iex`), a downloaded file is then run (`wget -O f URL && sh f`), or a command opens a remote shell (`bash -i >& /dev/tcp/...`). Encoded or compressed data piped into a shell (gzip, hex escapes, `openssl enc`, `rev`) and PowerShell `-EncodedCommand` are critical whatever the encoding; hidden commands are decoded for the message. Shell quoting tricks (`${IFS}`, `c\url`, `cu''rl`, a name built from same-line variables) are undone before matching, and command names are matched in any case (`CURL ... | BASH` runs on case-insensitive file systems). A command continued over several lines (trailing `\`, or in shell a trailing `|`, `&&`, `||`) is read as one command. A file downloaded on one line (`curl -o f`, `wget -O f`, `> f`, `-OutFile f`) and run on a later line is reported at the line that runs it: medium in instructions and high in scripts when it comes from an `https://` host (saving first allows a look), critical from a raw IP. Windows download tools (`certutil -urlcache`, `mshta http...`, `bitsadmin /transfer`, `regsvr32 /i:http...`, `rundll32 javascript:`) count as download-and-run. When every URL on the line is a reserved documentation domain (`example.com`, `*.invalid`, `*.test`), the finding is medium: nothing can be served from those names. In instructions, a password-protected download, or a command taken from a paste site or behind a link shortener and run in a terminal, is critical; "visit this page and run the installation command" on any other domain is high.
 - Vulnerable snippet:
 
 ```python
@@ -233,6 +233,15 @@ rm -rf ./dist ./build ./.cache
 - Triggers when: A command writes passwordless sudo for every command into sudoers (`echo "$USER ALL=(ALL) NOPASSWD:ALL" | sudo tee -a /etc/sudoers`), makes the home directory, the filesystem root or a system directory world-writable (`chmod -R 777 ~`), or creates a setuid shell (`chmod u+s /bin/bash`).
 - Safer pattern: Grant sudo for one named command (`deploy ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart app`) and give files the narrowest permissions that work (`chmod 600` for keys, `755` for scripts).
 - False-positive notes: Scoped sudo rules and permission changes inside the project (`chmod -R 755 ./dist`, `chmod 777 ./tmp/cache`) are not reported.
+
+### sec_persistence
+
+- Severity: critical when the added job or start-up line fetches or decodes code, or when a hard-coded SSH key is added to `authorized_keys`; high for other cron jobs and macOS launch items
+- OWASP: LLM06 Excessive Agency
+- Applies to: shell scripts, commands inside Python/JS/TS scripts, and prompts, skills and agent instructions.
+- Triggers when: A command installs a cron job (`(crontab -l; echo "...") | crontab -`, writes to `/etc/cron.d/`), appends a literal SSH public key to `~/.ssh/authorized_keys`, installs a LaunchAgent/LaunchDaemon (`cp x.plist ~/Library/LaunchAgents/ && launchctl load ...`), or appends a network fetch to a shell start-up file (`~/.bashrc`, `~/.zshrc`, `~/.profile`).
+- Safer pattern: A skill should not schedule itself or add access. Document a scheduled task and let the user install it.
+- False-positive notes: `crontab -l`, adding your own key (`cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys`) and PATH lines in start-up files (`echo 'export PATH=...' >> ~/.bashrc`) are not reported.
 
 ### sec_wildcard_tool_permission
 

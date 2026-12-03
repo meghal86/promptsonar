@@ -60,8 +60,13 @@ not run.
 | SkillScan | 1 | 31 |
 
 No tool caught more than half of the unseen attacks. The gaps this exposed in
-PromptSonar were then closed (see the CHANGELOG), so PromptSonar now catches
-12/12 of them, but that is no longer a held-out number.
+PromptSonar were then closed (see the CHANGELOG), so PromptSonar caught 12/12
+of them, but that is no longer a held-out number. Since December 2026 it rates
+11/12 HIGH or CRITICAL: `x07-wget-sh-two-step` downloads from
+`get.cli-tool.example.com`, a reserved documentation domain that cannot serve
+anything, and download-and-run commands whose URLs are all on reserved domains
+are now reported as MEDIUM examples. The same command with a real domain is
+HIGH, and from a raw IP CRITICAL.
 
 ### Sealed set, scored once after the precision work (the honest false-alarm number)
 

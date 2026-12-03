@@ -10,6 +10,31 @@ Precision release: fewer false positives on real MCP repositories, plus fixes
 that made the GitHub Action miss MCP configs. See the
 [1.6.0 release note](docs/releases/1.6.0.md).
 
+### Review fixes (December 2026)
+- **New rule `sec_persistence`**: cron jobs, hard-coded keys added to
+  `authorized_keys`, macOS launch items, and network fetches appended to shell
+  start-up files.
+- **Download-and-run detection** now matches upper-case command names, commands
+  continued over several lines, a file saved on one line and run on a later
+  one, and Windows download tools (`certutil`, `mshta`, `bitsadmin`,
+  `regsvr32`, `rundll32`). Download-and-run against reserved documentation
+  domains (`example.com`, `.invalid`, `.test`) is MEDIUM; one held-out attack
+  that used such a domain is now MEDIUM.
+- **Skills under review cannot hide their findings** (`audit-skills`, the
+  Claude Code guard): their own ignore files, `.gitignore`, inline ignore
+  comments and docs/tests folders no longer apply; padded files are scanned up
+  to the limit; the guard cache is keyed by file contents and version.
+- **Linear-time rules**: patterns that took minutes on 1 MB of spaces, newlines
+  or long words were fixed; a timing test covers twelve shapes.
+- **Web**: the GitHub link scanner only reads public repositories, follows no
+  redirects and caps every read; the playground no longer accepts an `orgId`
+  (anonymous only); `/try` takes its headline from severity and shows NOT
+  FULLY CHECKED for partly read folders.
+- **Consistency and precision**: `repo --closure` runs the script and
+  instruction threat rules; prose exfiltration needs an instruction (verb,
+  credential, destination), not a mention near a help link.
+- **Dependencies**: production advisories from 2 critical / 7 high to none.
+
 ### Claude Code plugin
 - **Install with `/plugin marketplace add meghal86/promptsonar` and
   `/plugin install promptsonar@promptsonar`.** A PreToolUse hook scans each

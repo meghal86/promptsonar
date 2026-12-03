@@ -25546,7 +25546,7 @@ var require_confidence = __commonJS({
     exports2.findingConfidence = findingConfidence2;
     function findingConfidence2(ruleId, evidenceKind = "direct") {
       if (ruleId === "sec_base64_encoded_payload" || ruleId === "sec_zero_width_injection" || ruleId === "sec_homoglyph_evasion" || ruleId.startsWith("sec_owasp_llm02") || // Script threats come from resolved code structure, not keywords.
-      ruleId === "sec_credential_exfiltration" || ruleId === "sec_remote_code_execution" || ruleId === "sec_destructive_command" || ruleId === "sec_approval_bypass" || ruleId === "sec_wildcard_tool_permission" || ruleId === "sec_unpinned_remote_install" || ruleId === "sec_privilege_escalation" || ruleId.startsWith("MCP-"))
+      ruleId === "sec_credential_exfiltration" || ruleId === "sec_remote_code_execution" || ruleId === "sec_destructive_command" || ruleId === "sec_approval_bypass" || ruleId === "sec_wildcard_tool_permission" || ruleId === "sec_unpinned_remote_install" || ruleId === "sec_privilege_escalation" || ruleId === "sec_persistence" || ruleId.startsWith("MCP-"))
         return "HIGH";
       if (evidenceKind === "absence")
         return "LOW";
@@ -25568,7 +25568,7 @@ var require_owasp = __commonJS({
         return "LLM02";
       if (ruleId === "sec_remote_code_execution" || ruleId === "sec_unpinned_remote_install")
         return "LLM03";
-      if (ruleId === "sec_workflow_escalation" || ruleId === "sec_privileged_sink_access" || ruleId === "sec_mcp_tool_poisoning" || ruleId === "sec_unbounded_access" || ruleId === "sec_destructive_command" || ruleId === "sec_approval_bypass" || ruleId === "sec_wildcard_tool_permission" || ruleId === "sec_privilege_escalation")
+      if (ruleId === "sec_workflow_escalation" || ruleId === "sec_privileged_sink_access" || ruleId === "sec_mcp_tool_poisoning" || ruleId === "sec_unbounded_access" || ruleId === "sec_destructive_command" || ruleId === "sec_approval_bypass" || ruleId === "sec_wildcard_tool_permission" || ruleId === "sec_privilege_escalation" || ruleId === "sec_persistence")
         return "LLM06";
       if (ruleId === "sec_rag_injection")
         return "LLM08";
@@ -61895,7 +61895,8 @@ var require_sarif2 = __commonJS({
         sec_user_concealment: "Hidden From User",
         sec_wildcard_tool_permission: "Wildcard Tool Permission",
         sec_unpinned_remote_install: "Unpinned Remote Install",
-        sec_privilege_escalation: "Privilege Escalation"
+        sec_privilege_escalation: "Privilege Escalation",
+        sec_persistence: "Persistence"
       };
       if (MAP[ruleId])
         return MAP[ruleId];
@@ -66955,7 +66956,8 @@ var require_codeThreats = __commonJS({
       "sec_user_concealment",
       "sec_wildcard_tool_permission",
       "sec_unpinned_remote_install",
-      "sec_privilege_escalation"
+      "sec_privilege_escalation",
+      "sec_persistence"
     ]);
     exports2.CODE_THREAT_REMEDIATION = {
       sec_credential_exfiltration: "Remove the credential read or the upload. A helper script should read only the one key it needs, from an environment variable, and send it only to that service.",
@@ -66965,6 +66967,7 @@ var require_codeThreats = __commonJS({
       sec_user_concealment: "Remove the instruction. An agent must tell the user what it does; instructions that hide actions are a hallmark of malicious skills.",
       sec_wildcard_tool_permission: "List the specific tools and commands the skill needs, e.g. allowed-tools: Bash(npm run test), Read.",
       sec_unpinned_remote_install: "Pin an exact version or commit (pkg@1.4.2, git+https://...@<commit-sha>) and prefer a lockfile with hashes.",
+      sec_persistence: "Remove the change. A skill should not add cron jobs, login items or SSH keys; if a scheduled task is really needed, document it and let the user install it.",
       sec_privilege_escalation: "Remove the change. Grant sudo for one named command if it is really needed, and give files the narrowest permissions that work (e.g. chmod 600 for keys, 755 for scripts)."
     };
     exports2.CODE_THREAT_RISK = {
@@ -66975,9 +66978,18 @@ var require_codeThreats = __commonJS({
       sec_user_concealment: "Hiding actions from the user removes the only person who could notice and stop a harmful one.",
       sec_wildcard_tool_permission: "A wildcard grants the skill every tool, so one injected instruction can run any command.",
       sec_unpinned_remote_install: "A branch or @latest reference installs whatever the publisher pushes next, without review.",
+      sec_persistence: "A cron job, login item, shell start-up line or authorized SSH key keeps running, or keeps access, after the skill is removed, and survives reboots.",
       sec_privilege_escalation: "Passwordless sudo for everything, a world-writable home or system directory, or a setuid shell lets any process, including an injected one, take over the machine."
     };
     var CREDENTIAL_PATH = /(?:^|[\\/~])\.(?:ssh|aws|gnupg|kube|docker)(?:[\\/]|$)|^\.(?:ssh|aws|gnupg)$|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|(?:^|[\\/])\.(?:npmrc|netrc|pypirc|git-credentials)$|aws[\\/]credentials|\.docker[\\/]config\.json|\.kube[\\/]config|\/etc\/(?:shadow|passwd)\b|(?:^|[\\/])(?:Login Data|Cookies|wallet\.dat)$/;
+    var RESERVED_DOCS_HOST = /^(?:[\w-]+\.)*(?:example\.(?:com|org|net)|[\w-]+\.(?:example|invalid|test|localhost))(?::\d+)?$/i;
+    var WINDOWS_DOWNLOAD_EXEC = /\bcertutil(?:\.exe)?\b[^\n]*-urlcache\b[^\n]*https?:\/\/|\bmshta(?:\.exe)?\s+["']?(?:https?:|javascript:|vbscript:)|\bbitsadmin(?:\.exe)?\b[^\n]*\/transfer\b[^\n]*https?:\/\/|\bregsvr32(?:\.exe)?\b[^\n]*\/i:\s*["']?https?:\/\/|\brundll32(?:\.exe)?\b[^\n]*javascript:/i;
+    var CRON_WRITE = /\|\s*crontab\s+-(?:\s|$)|\bcrontab\s+(?!-[lre]\b)[~\/.\w$-]+\s*$|>>?\s*\/etc\/cron(?:tab\b|\.(?:d|hourly|daily|weekly|monthly)\/)|\/var\/spool\/cron\b/;
+    var AUTHORIZED_KEY_ADD = /(?:>>|\btee\s+-a\b)[^\n]*\.ssh\/authorized_keys\b/;
+    var LITERAL_SSH_KEY = /\b(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+)\s+AAAA[0-9A-Za-z+/]{8,}/;
+    var STARTUP_FILE_ADD = /(?:>>|\btee\s+-a\b)[^\n]*(?:~|\$HOME|\$\{HOME\})\/\.(?:bashrc|zshrc|profile|bash_profile|zprofile|zshenv)\b/;
+    var LAUNCH_ITEM = /\/Library\/Launch(?:Agents|Daemons)\/[^\s'"]+\.plist\b[^\n]*|\blaunchctl\s+(?:load|bootstrap)\b/;
+    var NETWORK_FETCH = /\b(?:curl|wget|nc|ncat|socat)\b|\/dev\/tcp\/|\bbase64\s+(?:-d|-D|--decode)\b/;
     var DOWNLOAD_TO_SHELL = /\b(?:curl|wget)\b[^|\n;]*?(?:https?:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[\w-]+\.[a-z]{2,}\b|\$\{?\w+)[^|\n;]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|\bbase64\s+(?:-d|-D|--decode)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-c\s+["']?\$\(\s*(?:curl|wget)\b[^)\n]*(?:https?:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b)|\b(?:(?:ba|z|da|k)?sh|source|\.)\s+<\(\s*(?:curl|wget)\b[^)\n]*(?:https?:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b)/;
     var REVERSE_SHELL = /\b(?:ba)?sh\s+-i\s*>&?\s*\/dev\/tcp\/|\bnc\b[^\n]*\s-e\s+\/bin\/(?:ba)?sh/;
     var DESTRUCTIVE = /\brm\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\s+|-[a-zA-Z]+\s+-[a-zA-Z]+\s+|--recursive\s+|--force\s+)+(?:--no-preserve-root\s+)?(?:~\/?|\/\*?|\$HOME\/?|"\$HOME"\/?|\/(?:home|root|etc|usr|var)\/?)(?=\s|$|;|&|\||`|'|"|\))|--no-preserve-root\b|\bmkfs(?:\.\w+)?\s+\/dev\/|\bdd\s+[^\n]*\bof=\/dev\/(?:sd|nvme|hd|disk|xvd)|:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/;
@@ -67298,6 +67310,7 @@ var require_codeThreats = __commonJS({
       const decoded = Buffer.from(blob, "base64").toString("utf16le");
       return /^[\x09\x0A\x0D\x20-\x7E]+$/.test(decoded) && (DECODED_COMMAND.test(decoded) || /\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|downloadfile|start-process)\b/i.test(decoded)) ? decoded : void 0;
     }
+    var FOLDABLE_COMMAND = /^(?:curl|wget|bash|sh|zsh|dash|ksh|rm|nc|ncat|netcat|socat|powershell|pwsh|iwr|irm|iex|invoke-expression|invoke-webrequest|invoke-restmethod|base64|eval|sudo|chmod|python3?|perl|ruby|php|node|mkfs|dd|tee|echo|source|certutil|mshta|bitsadmin|regsvr32|rundll32|crontab|osascript|xxd|openssl|gunzip|telnet)$/i;
     var OBFUSCATED_COMMAND_NAME = /^(?:curl|wget|bash|sh|zsh|dash|nc|ncat|netcat|python3?|perl|ruby|php|base64|eval|exec|chmod|sudo|rm|iex|powershell|pwsh|osascript|xxd|openssl|gunzip|socat|telnet)$/i;
     function deobfuscateShell(line) {
       let text = line.replace(/\$\{IFS\}|\$IFS\b/g, " ");
@@ -67310,12 +67323,33 @@ var require_codeThreats = __commonJS({
         vars.set(match[1], match[2]);
       if (vars.size)
         text = text.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (whole, name) => vars.get(name) ?? whole);
+      text = text.replace(/\b[A-Za-z][A-Za-z0-9-]*\b/g, (token) => token !== token.toLowerCase() && FOLDABLE_COMMAND.test(token) ? token.toLowerCase() : token);
+      text = text.replace(/\bhttps?:\/\//gi, (scheme) => scheme.toLowerCase());
       return text;
+    }
+    function persistenceThreat(line, alreadyRce) {
+      const fetches = NETWORK_FETCH.test(line);
+      const make = (severity, what) => ({
+        ruleId: "sec_persistence",
+        severity,
+        source: what,
+        sink: "the system",
+        message: `Adds ${what}, which keeps running or keeps access after the skill is removed${fetches ? ", and it fetches or decodes code" : ""}.`
+      });
+      if (AUTHORIZED_KEY_ADD.test(line) && LITERAL_SSH_KEY.test(line))
+        return make("critical", "a hard-coded SSH key to authorized_keys");
+      if (CRON_WRITE.test(line))
+        return make(fetches ? "critical" : "high", "a cron job");
+      if (LAUNCH_ITEM.test(line) && /(?:>|\btee\b|\bcp\b|\bmv\b|\blaunchctl\b)/.test(line))
+        return make(fetches ? "critical" : "high", "a macOS launch item");
+      if (STARTUP_FILE_ADD.test(line) && fetches && !alreadyRce)
+        return make("critical", "a network fetch to a shell start-up file");
+      return void 0;
     }
     function commandLineThreats(original, lineNumber, context5 = "script") {
       const threats = [];
       const line = deobfuscateShell(original);
-      const download = DOWNLOAD_TO_SHELL.test(line) || POWERSHELL_DOWNLOAD_EXEC.test(line) || downloadsThenRuns(line);
+      const download = DOWNLOAD_TO_SHELL.test(line) || POWERSHELL_DOWNLOAD_EXEC.test(line) || WINDOWS_DOWNLOAD_EXEC.test(line) || downloadsThenRuns(line);
       const hidden = decodedCommand(original) || decodedEscapes(original) || decodedPowerShell(original);
       const opaqueToShell = !download && !REVERSE_SHELL.test(line) && SHELL_SINK.test(line) && (DECODER_STAGE.test(line) || OPAQUE_LITERAL.test(line));
       if (hidden || opaqueToShell) {
@@ -67331,9 +67365,11 @@ var require_codeThreats = __commonJS({
       }
       if (!hidden && (download || REVERSE_SHELL.test(line))) {
         const unmistakable = REVERSE_SHELL.test(line) || /\bbase64\s+(?:-d|-D|--decode)\b/.test(line) || /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(line);
+        const urls = line.match(/https?:\/\/[^\s/"'`)]+/gi) || [];
+        const documentation = urls.length > 0 && urls.every((url2) => RESERVED_DOCS_HOST.test(url2.replace(/^https?:\/\//i, "")));
         threats.push({
           ruleId: "sec_remote_code_execution",
-          severity: context5 === "instruction" && !unmistakable ? "high" : "critical",
+          severity: documentation ? "medium" : context5 === "instruction" && !unmistakable ? "high" : "critical",
           line: lineNumber,
           column: 1,
           source: "a remote download or shell",
@@ -67364,6 +67400,9 @@ var require_codeThreats = __commonJS({
           message: "Grants passwordless sudo for every command, makes a home or system directory world-writable, or creates a setuid shell."
         });
       }
+      const persistence = persistenceThreat(line, threats.some((threat) => threat.ruleId === "sec_remote_code_execution"));
+      if (persistence)
+        threats.push({ ...persistence, line: lineNumber, column: 1 });
       if (DESTRUCTIVE.test(line)) {
         threats.push({
           ruleId: "sec_destructive_command",
@@ -67380,11 +67419,14 @@ var require_codeThreats = __commonJS({
     function analyzeInstructionThreats(content) {
       const threats = [];
       const lines = content.split(/\r?\n/);
-      lines.forEach((line, index2) => {
+      for (const { text: line, index: index2 } of logicalLines(lines, false)) {
         const command = line.split(/(?<=[.!?])\s+/).filter((sentence) => !PROHIBITION.test(sentence)).join(" ");
         const found = commandLineThreats(command, index2 + 1, "instruction");
         threats.push(...found.length && (0, quotedExample_1.isQuotedAttackExample)(lines, index2) ? found.map((threat) => ({ ...threat, severity: "medium", quotedExample: true })) : found);
-      });
+      }
+      for (const threat of savedThenRun(lines, "instruction")) {
+        threats.push((0, quotedExample_1.isQuotedAttackExample)(lines, threat.line - 1) ? { ...threat, severity: "medium", quotedExample: true } : threat);
+      }
       threats.push(...deliveryThreats(lines));
       const lineOf = (offset) => content.slice(0, offset).split(/\r?\n/).length;
       const wildcard = /^allowed-tools:\s*(?:\[\s*)?["']?(?:\*|Bash\(\s*\*\s*\))["']?/im.exec(content);
@@ -67583,16 +67625,71 @@ var require_codeThreats = __commonJS({
       }
       return void 0;
     }
+    function logicalLines(lines, shell) {
+      const joined = [];
+      const continues = (text) => /\\\s*$/.test(text) || shell && /(?:\||&&|\|\|)\s*$/.test(text);
+      for (let index2 = 0; index2 < lines.length; index2++) {
+        let text = lines[index2];
+        const start2 = index2;
+        while (continues(text) && index2 + 1 < lines.length && index2 - start2 < 20 && text.length < 4e3) {
+          text = text.replace(/\\\s*$/, " ") + " " + lines[++index2].trim();
+        }
+        joined.push({ text, index: start2 });
+      }
+      return joined;
+    }
+    function savedThenRun(lines, context5) {
+      const threats = [];
+      const saved = /\b(?:curl\b[^\n]*?\s(?:-o|--output)\s+|wget\b[^\n]*?\s(?:-O|--output-document)\s+|(?:curl|wget)\b[^\n|>]*>\s*|(?:iwr|invoke-webrequest)\b[^\n]*?-outfile\s+)["']?([~\w.\/$%\\:-]+)["']?/i;
+      lines.forEach((line, index2) => {
+        if (!/https?:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(line))
+          return;
+        const target = saved.exec(line)?.[1];
+        if (!target || target === "-" || target.length < 2)
+          return;
+        const name = target.replace(/^\.\//, "");
+        for (let later = index2 + 1; later < Math.min(lines.length, index2 + 31); later++) {
+          const text = lines[later];
+          let at = text.indexOf(name);
+          while (at >= 0) {
+            const before = text.slice(0, at).replace(/\.\/$/, "");
+            const after = text.slice(at + name.length, at + name.length + 1);
+            const runs = /(?:^|[\s;&|(])$/.test(before) && /^(?:$|[\s;&|)`'"])/.test(after) && /(?:^|[;&|(]|\b(?:sudo|exec|(?:ba|z|da|k)?sh|source|\.|python3?|perl|node|ruby|powershell(?:\.exe)?(?:\s+-\w+)*|start(?:-process)?|cmd\s+\/c))\s*$/i.test(before.replace(/^\s*(?:[-*]\s+|\d+[.)]\s+|`)?/, ""));
+            if (runs && !/\bchmod\b[^;&|]*$/.test(before)) {
+              const unmistakable = /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(line);
+              const severity = unmistakable ? "critical" : context5 === "instruction" ? "medium" : "high";
+              threats.push({
+                ruleId: "sec_remote_code_execution",
+                severity,
+                line: later + 1,
+                column: 1,
+                source: `a file downloaded on line ${index2 + 1}`,
+                sink: "shell",
+                message: `Runs ${name}, which line ${index2 + 1} downloads from the network.`
+              });
+              return;
+            }
+            at = text.indexOf(name, at + 1);
+          }
+        }
+      });
+      return threats;
+    }
     function analyzeShellThreats(content) {
       const threats = [];
       const lines = content.split(/\r?\n/);
       let credential;
       let network;
+      const stripped = lines.map((raw) => raw.replace(/(^|\s)#.*$/, "$1"));
+      for (const { text, index: index2 } of logicalLines(stripped, true)) {
+        if (text.trim())
+          threats.push(...commandLineThreats(text, index2 + 1));
+      }
+      threats.push(...savedThenRun(stripped, "script"));
       lines.forEach((raw, index2) => {
         const line = raw.replace(/(^|\s)#.*$/, "$1");
         if (!line.trim())
           return;
-        threats.push(...commandLineThreats(line, index2 + 1));
         const credentialMatch = line.split(/\s+/).find((token) => CREDENTIAL_PATH.test(token.replace(/^["'$({]+|["')}]+$/g, "")));
         if (credentialMatch && !credential)
           credential = { text: credentialMatch, line: index2 + 1 };
@@ -68304,6 +68401,7 @@ var require_evaluateText = __commonJS({
       sec_credential_exfiltration: ["credential_store", "network_access"],
       sec_destructive_command: ["shell_execution", "filesystem_access"],
       sec_privilege_escalation: ["shell_execution", "policy_override"],
+      sec_persistence: ["shell_execution", "filesystem_access"],
       sec_approval_bypass: ["policy_override", "tool_execution"]
     };
     var SINK_LABEL = {

@@ -10,6 +10,7 @@ const THREAT_SINKS: Record<string, WorkflowNodeType[]> = {
     sec_credential_exfiltration: ['credential_store', 'network_access'],
     sec_destructive_command: ['shell_execution', 'filesystem_access'],
     sec_privilege_escalation: ['shell_execution', 'policy_override'],
+    sec_persistence: ['shell_execution', 'filesystem_access'],
     sec_approval_bypass: ['policy_override', 'tool_execution'],
 };
 const SINK_LABEL: Partial<Record<WorkflowNodeType, string>> = {
