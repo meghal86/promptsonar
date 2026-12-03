@@ -18,6 +18,7 @@ npx @promptsonar/cli scan .
 ```bash
 promptsonar scan . --json
 promptsonar scan . --sarif --output promptsonar.sarif
+promptsonar audit-skills
 promptsonar audit-mcp
 promptsonar sbom ./src --output prompt-sbom.json
 promptsonar demo

@@ -9,6 +9,7 @@ import { formatJson, formatTerminal, getExitCode, formatArticle19, normalizeFail
 import { generateHtmlReport, calculateROI, compressPromptLLMLingua, generatePromptSBOM, parseGovernancePolicy, evaluateGovernancePolicy, validatePromptAgainstContract, runCrossModelEvaluation, auditDiscoveredMcpConfigs, getMcpExitCode, McpAuditResult, evaluatePrompt, compareModelOutputs, ModelComparisonInput, ModelComparisonResult, analyzeRepositoryExecution, evaluateRepositoryWithClosure, loadCodeCapabilityGrammars, PROMPTSONAR_VERSION, LocalCheckoutSource, formatRepositoryReportHtml, formatRepositoryReportJson, formatRepositoryReportSarif, RepositoryExecutionReport, computeDeterministicEdits, applyDeterministicFixes, contextualVerdictLabel, contextualVerdictToSarifLevel, severityToSarifRank, severityToSecuritySeverity, shouldIncludeIssueInSarif, normalizeMcpAuditResultsContextual, type RepositoryClosureEvaluationResult, type ScanBudget } from '@promptsonar/core';
 import * as os from 'os';
 import { runPromptTests } from './tester';
+import { defaultSkillRoots, discoverSkillDirs, formatSkillAudit, summarizeSkill, type SkillAuditResult } from './skillAudit';
 import { benchmarkToMarkdown, benchmarkToTerminal, runBenchmark } from './benchmark';
 import { exampleToMarkdown, exampleToTerminal, examplesListToTerminal, listExamples, loadExample } from './examples';
 
@@ -1004,6 +1005,42 @@ program
             process.exit(getMcpExitCode(results));
         } catch (err: any) {
             console.error(chalk.red(`[PromptSonar] MCP audit error: ${err.message}`));
+            process.exit(1);
+        }
+    });
+
+program
+    .command('audit-skills')
+    .description('Find the agent skills installed for Claude Code, Codex, OpenCode, Hermes and Gemini, and check each before an agent loads it')
+    .argument('[path]', 'A skill folder, or a folder of skills (default: the standard skill locations in your home directory and this project)')
+    .option('--json', 'Output results as JSON')
+    .option('--output <file>', 'Write results to a file')
+    .option('--fail-on <severity>', `Exit code threshold (${VALID_FAIL_ON.join('|')}), case-insensitive`, 'critical')
+    .action(async (targetPath: string | undefined, options: CliOptions) => {
+        try {
+            const threshold = normalizeFailOn(options.failOn);
+            const roots = targetPath ? [path.resolve(targetPath)] : defaultSkillRoots();
+            const skills = discoverSkillDirs(roots);
+            const results: SkillAuditResult[] = [];
+            for (const skill of skills) results.push(summarizeSkill(skill, await scanFiles(skill, {})));
+
+            const colour = (verdict: string, text: string) => verdict === 'block' ? chalk.red.bold(text) : verdict === 'review' ? chalk.yellow.bold(text) : chalk.green(text);
+            const output = options.json
+                ? JSON.stringify({ roots, skills: results }, null, 2)
+                : skills.length === 0
+                    ? `No agent skills (folders with a SKILL.md) found under:\n${roots.map(root => `  ${root}`).join('\n')}`
+                    : formatSkillAudit(results, colour);
+            if (options.output) {
+                fs.writeFileSync(path.resolve(options.output), output, 'utf-8');
+                console.log(chalk.green(`Results written to ${options.output}`));
+            } else {
+                console.log(output);
+            }
+            const order = ['none', 'low', 'medium', 'high', 'critical'];
+            const failing = threshold !== 'none' && results.some(result => order.indexOf(result.worstSeverity) >= order.indexOf(threshold));
+            process.exit(failing ? 1 : 0);
+        } catch (err: any) {
+            console.error(chalk.red(`[PromptSonar] Skill audit error: ${err.message}`));
             process.exit(1);
         }
     });

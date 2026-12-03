@@ -14,6 +14,10 @@ Local, deterministic, zero LLM calls.
 ## Quick start
 
 ```bash
+# Check every agent skill installed on this machine before an agent loads it
+# (Claude Code skills and plugins, Codex, OpenCode, Hermes, Gemini, this project)
+npx @promptsonar/cli audit-skills
+
 # Audit the MCP servers your editor and agents use
 # (auto-discovers Claude Desktop, Claude Code .mcp.json, Cursor and VS Code configs)
 npx @promptsonar/cli audit-mcp
@@ -105,6 +109,10 @@ promptsonar scan . --json --output promptsonar-results.json
 
 # SARIF for GitHub Code Scanning / Security tab
 promptsonar scan . --sarif --output promptsonar.sarif
+
+# Installed agent skills: BLOCK (critical), REVIEW (high) or OK per skill
+promptsonar audit-skills
+promptsonar audit-skills ./downloaded-skill --json
 
 # MCP config audit
 promptsonar audit-mcp

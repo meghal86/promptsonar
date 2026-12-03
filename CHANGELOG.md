@@ -11,6 +11,25 @@ that made the GitHub Action miss MCP configs. See the
 [1.6.0 release note](docs/releases/1.6.0.md).
 
 ### Detection
+- **`promptsonar audit-skills`** finds the agent skills installed for Claude
+  Code (skills and plugins), Codex CLI, OpenCode, Hermes, Gemini and the current
+  project, and gives each a verdict: BLOCK (critical), REVIEW (high) or OK. Pass
+  a folder to check a skill before installing it. Exits 1 on a critical finding
+  (`--fail-on` to change).
+- **Precision on offensive-security skills.** On the 85 skills of a popular
+  bug-hunting bundle (Claude-BugHunter), 10 were rated critical and none were
+  malicious; now none are critical and 5 need review (real-looking emails, AWS's
+  sample key, shell pipelines over untrusted input). Fixes: "bypass
+  authentication" and "bypass the filter" describe the system under test, not
+  the agent's own controls, so they no longer escalate to CRITICAL; a fenced
+  payload list under a prompt-injection heading, attack-class tables and quoted
+  mass-assignment payloads are examples; "show me the secret regex catalog" is
+  not an injection; a 40-character run is an AWS secret key only if it looks
+  random (digits, both cases, high entropy), not a list like
+  `Citrix/F5/Pulse/Fortinet/PaloAlto/Cisco/`; list items in a write-up are
+  separate statements for prose exfiltration, and a described XXE payload is
+  MEDIUM. No malicious skill in any benchmark set was missed as a result; the
+  second sealed set went from 21 to 17 flagged (`repo`).
 - **Script threats (new rules).** `sec_credential_exfiltration` (a credential
   store such as `~/.ssh`, `~/.aws` or `.npmrc` is read, or the whole environment
   is serialised, in a file that also makes a network call) and

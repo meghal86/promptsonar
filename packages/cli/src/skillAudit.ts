@@ -1,0 +1,129 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import type { ScanResult } from './scanner';
+
+/**
+ * Where agent harnesses load skills from. Each skill is a directory holding a
+ * SKILL.md; plugin caches nest them a few levels down.
+ */
+export function defaultSkillRoots(home = os.homedir(), cwd = process.cwd()): string[] {
+    return [
+        path.join(home, '.claude', 'skills'),
+        path.join(home, '.claude', 'plugins'),        // Claude Code plugins (marketplaces and cache)
+        path.join(home, '.agents', 'skills'),         // Codex CLI, OpenCode
+        path.join(home, '.codex', 'skills'),
+        path.join(home, '.config', 'opencode', 'skills'),
+        path.join(home, '.hermes', 'skills'),
+        path.join(home, '.gemini', 'config', 'skills'),
+        path.join(home, '.cursor', 'skills'),
+        path.join(cwd, '.claude', 'skills'),
+        path.join(cwd, '.agents', 'skills'),
+    ];
+}
+
+const SKIP = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv', 'dist', 'build']);
+const MAX_DEPTH = 8;
+
+/** Skill directories (those holding a SKILL.md) under the given roots, deduplicated by real path. */
+export function discoverSkillDirs(roots: string[]): string[] {
+    const found = new Set<string>();
+    const visit = (dir: string, depth: number) => {
+        let entries: fs.Dirent[];
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        if (entries.some(entry => entry.isFile() && entry.name === 'SKILL.md')) {
+            try {
+                found.add(fs.realpathSync(dir));
+            } catch {
+                found.add(dir);
+            }
+            return;
+        }
+        if (depth >= MAX_DEPTH) return;
+        for (const entry of entries) {
+            if (SKIP.has(entry.name)) continue;
+            const child = path.join(dir, entry.name);
+            // Follow symlinked skill folders (a common install method), not symlinked files.
+            let isDir = entry.isDirectory();
+            if (entry.isSymbolicLink()) {
+                try {
+                    isDir = fs.statSync(child).isDirectory();
+                } catch {
+                    isDir = false;
+                }
+            }
+            if (isDir) visit(child, depth + 1);
+        }
+    };
+    for (const root of roots) {
+        if (fs.existsSync(root)) visit(path.resolve(root), 0);
+    }
+    return Array.from(found).sort();
+}
+
+const RANK: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
+
+export type SkillVerdict = 'block' | 'review' | 'ok';
+
+export interface SkillAuditFinding {
+    rule_id: string;
+    severity: string;
+    file: string;
+    line: number;
+    message: string;
+    severity_note?: string;
+}
+
+export interface SkillAuditResult {
+    skill: string;
+    path: string;
+    verdict: SkillVerdict;
+    worstSeverity: string;
+    files: number;
+    findings: SkillAuditFinding[];
+}
+
+/** One skill's verdict: CRITICAL blocks, HIGH needs review, anything less is OK. */
+export function summarizeSkill(skillDir: string, results: ScanResult[]): SkillAuditResult {
+    const findings: SkillAuditFinding[] = results.flatMap(result => result.findings
+        .filter(finding => !finding.waived)
+        .map(finding => ({
+            rule_id: finding.rule_id,
+            severity: String(finding.severity).toLowerCase(),
+            file: path.relative(skillDir, result.filePath) || path.basename(result.filePath),
+            line: finding.line,
+            message: finding.message,
+            ...(finding.severity_note ? { severity_note: finding.severity_note } : {}),
+        })))
+        .filter((finding, index, all) => all.findIndex(other => other.rule_id === finding.rule_id && other.file === finding.file && other.line === finding.line) === index)
+        .sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0));
+    const worstSeverity = findings[0]?.severity || 'none';
+    const verdict: SkillVerdict = worstSeverity === 'critical' ? 'block' : worstSeverity === 'high' ? 'review' : 'ok';
+    return { skill: path.basename(skillDir), path: skillDir, verdict, worstSeverity, files: results.length, findings };
+}
+
+const LABEL: Record<SkillVerdict, string> = { block: 'BLOCK ', review: 'REVIEW', ok: 'OK    ' };
+
+/** Plain-text report: one line per skill, the worst findings under the risky ones. */
+export function formatSkillAudit(results: SkillAuditResult[], color: (verdict: SkillVerdict, text: string) => string = (_, text) => text): string {
+    if (results.length === 0) return 'No agent skills found.';
+    const order: Record<SkillVerdict, number> = { block: 0, review: 1, ok: 2 };
+    const lines: string[] = [];
+    for (const result of [...results].sort((a, b) => order[a.verdict] - order[b.verdict] || a.skill.localeCompare(b.skill))) {
+        lines.push(`${color(result.verdict, LABEL[result.verdict])}  ${result.skill}  ${result.path}`);
+        if (result.verdict === 'ok') continue;
+        for (const finding of result.findings.filter(f => RANK[f.severity] >= 3).slice(0, 3)) {
+            lines.push(`          ${finding.severity.toUpperCase()} ${finding.rule_id}  ${finding.file}:${finding.line}  ${finding.message}`);
+        }
+    }
+    const count = (verdict: SkillVerdict) => results.filter(r => r.verdict === verdict).length;
+    lines.push('', `${results.length} skills: ${count('block')} to block, ${count('review')} to review, ${count('ok')} OK.`);
+    if (count('block') + count('review') > 0) {
+        lines.push('Read a flagged skill before you let an agent load it: `promptsonar scan <skill folder>` shows every finding.');
+    }
+    return lines.join('\n');
+}
