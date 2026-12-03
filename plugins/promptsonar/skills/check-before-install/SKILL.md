@@ -17,9 +17,9 @@ Check the files before they are installed or enabled.
    `setup.sh`, or any command the skill's README asks for.
 2. Run the check on that folder:
    - A skill, a skills repository or a plugin:
-     `npx -y @promptsonar/cli@^1.6.0 audit-skills <folder>`
+     `npx -y @promptsonar/cli@1.6.0 audit-skills <folder>`
    - An MCP config (`mcp.json`, `.mcp.json`, `claude_desktop_config.json`):
-     `npx -y @promptsonar/cli@^1.6.0 audit-mcp <file>`
+     `npx -y @promptsonar/cli@1.6.0 audit-mcp <file>`
 3. Report the verdict per skill: BLOCK (critical), REVIEW (high) or OK, with the
    file and line of each critical or high finding.
 4. If anything is BLOCK, do not install it. Show the findings and let the user

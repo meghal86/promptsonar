@@ -29,7 +29,13 @@ const MAX_DEPTH = 8;
 /** Skill directories (those holding a SKILL.md) under the given roots, deduplicated by real path. */
 export function discoverSkillDirs(roots: string[]): string[] {
     const found = new Set<string>();
+    // Symlinked folders can loop: each real directory is visited once.
+    const visited = new Set<string>();
     const visit = (dir: string, depth: number) => {
+        let real = dir;
+        try { real = fs.realpathSync(dir); } catch { /* keep the given path */ }
+        if (visited.has(real)) return;
+        visited.add(real);
         let entries: fs.Dirent[];
         try {
             entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -206,11 +212,51 @@ export function guardDecision(results: SkillAuditResult[], mode: GuardMode): Gua
     const blocked = results.filter(result => result.verdict === 'block');
     if (mode === 'off' || blocked.length === 0) return undefined;
     const lines = blocked.flatMap(result => [
-        `PromptSonar found critical issues in skill "${result.skill}" (${result.path}):`,
+        result.worstSeverity === 'unknown'
+            ? `PromptSonar could not finish checking skill "${result.skill}" (${result.path}):`
+            : `PromptSonar found critical issues in skill "${result.skill}" (${result.path}):`,
         ...result.findings.filter(f => f.severity === 'critical').slice(0, 3).map(f => `- ${f.rule_id} ${f.file}:${f.line}: ${f.message}`),
     ]);
     lines.push(mode === 'deny'
         ? 'The skill was not loaded. Review it with `promptsonar scan <skill folder>`.'
         : 'Load it only if you trust this skill. Review it with `promptsonar scan <skill folder>`.');
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: mode, permissionDecisionReason: lines.join('\n') } };
+}
+
+type CacheEntry = { fingerprint: string; result: SkillAuditResult };
+
+/** Cached guard results; anything that is not a well-formed entry is ignored. */
+export function readGuardCache(file: string): Record<string, CacheEntry> {
+    try {
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+        const valid: Record<string, CacheEntry> = {};
+        for (const [dir, entry] of Object.entries(parsed as Record<string, any>)) {
+            const result = entry?.result;
+            if (typeof entry?.fingerprint === 'string'
+                && result && ['block', 'review', 'ok'].includes(result.verdict)
+                && typeof result.skill === 'string' && typeof result.path === 'string'
+                && Array.isArray(result.findings)) valid[dir] = entry as CacheEntry;
+        }
+        return valid;
+    } catch {
+        return {};
+    }
+}
+
+/** Write the cache atomically (temp file + rename), readable only by the user. */
+export function writeGuardCache(file: string, cache: Record<string, CacheEntry>): void {
+    try {
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+        const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
+        fs.writeFileSync(temp, JSON.stringify(cache), { encoding: 'utf-8', mode: 0o600 });
+        fs.renameSync(temp, file);
+    } catch {
+        /* the cache is optional */
+    }
+}
+
+/** A result for a skill that could not be checked in time: never OK. */
+export function unfinishedResult(skillDir: string, reason: string): SkillAuditResult {
+    return { skill: path.basename(skillDir), path: skillDir, verdict: 'block', worstSeverity: 'unknown', files: 0, findings: [{ rule_id: 'guard_incomplete', severity: 'critical', file: '', line: 0, message: reason }] };
 }

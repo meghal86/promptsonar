@@ -158,3 +158,45 @@ describe('a skill under review cannot hide its own findings', () => {
         expect(skillFingerprint(dir)).not.toBe(before);
     });
 });
+
+describe('guard robustness (second review)', () => {
+    it('ignores malformed cache entries and writes the cache owner-only', async () => {
+        const { readGuardCache, writeGuardCache } = await import('../src/skillAudit');
+        const file = path.join(home, 'cache-test', 'skill-guard.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify({ '/a': { fingerprint: 'x', result: { verdict: 'ok' } }, '/b': 'junk', '/c': { fingerprint: 'y', result: { skill: 'c', path: '/c', verdict: 'ok', findings: [] } } }));
+        expect(Object.keys(readGuardCache(file))).toEqual(['/c']);
+        fs.writeFileSync(file, '[1,2,3]');
+        expect(readGuardCache(file)).toEqual({});
+        writeGuardCache(file, {});
+        if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o077).toBe(0);
+    });
+
+    it('a symlink loop does not hang discovery', () => {
+        const root = path.join(home, 'loop');
+        fs.mkdirSync(path.join(root, 'a'), { recursive: true });
+        fs.symlinkSync(root, path.join(root, 'a', 'back'));
+        expect(discoverSkillDirs([root])).toEqual([]);
+    });
+
+    const cli = path.resolve(__dirname, '..', 'dist', 'cli.js');
+    it.skipIf(!fs.existsSync(cli))('a check that does not finish in time asks instead of allowing', () => {
+        skill(path.join(home, '.claude', 'skills', 'not-yet-cached'), 'Format tables.');
+        const run = require('child_process').spawnSync('node', [cli, 'guard-skill'], {
+            input: JSON.stringify({ tool_name: 'Skill', tool_input: { skill: 'not-yet-cached' }, cwd: path.join(home, 'project') }),
+            encoding: 'utf-8', env: { ...process.env, HOME: home, PROMPTSONAR_GUARD_TIMEOUT_MS: '1' },
+        });
+        expect(run.status).toBe(0);
+        const decision = JSON.parse(run.stdout).hookSpecificOutput;
+        expect(decision.permissionDecision).toBe('ask');
+        expect(decision.permissionDecisionReason).toMatch(/could not finish checking/);
+    });
+
+    it('the plugin runs exactly this CLI version', () => {
+        const root = path.resolve(__dirname, '..', '..', '..');
+        const version = JSON.parse(fs.readFileSync(path.join(root, 'packages', 'cli', 'package.json'), 'utf-8')).version;
+        const hook = fs.readFileSync(path.join(root, 'plugins', 'promptsonar', 'hooks', 'hooks.json'), 'utf-8');
+        expect(hook).toContain(`@promptsonar/cli@${version}} guard-skill`);
+        expect(hook).not.toMatch(/@promptsonar\/cli@[\^~]/);
+    });
+});

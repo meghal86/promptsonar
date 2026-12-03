@@ -2,7 +2,8 @@
 
 **A static security scanner for MCP configs, agent skills, agent instructions and prompts.**
 It shows what your AI tooling can reach — shell, filesystem, network, secrets — before it ships.
-Local, deterministic, zero LLM calls.
+Scanning is local and deterministic, with zero LLM calls. (The separate, optional
+`compress` command is not part of scanning; it can run a local LLMLingua model.)
 
 [![CI](https://github.com/meghal86/promptsonar/actions/workflows/ci.yml/badge.svg)](https://github.com/meghal86/promptsonar/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@promptsonar/cli)](https://www.npmjs.com/package/@promptsonar/cli)

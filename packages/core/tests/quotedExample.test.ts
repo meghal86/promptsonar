@@ -205,3 +205,15 @@ describe('offensive-security write-ups (Claude-BugHunter)', () => {
         expect(Date.now() - started).toBeLessThan(1500);
     });
 });
+
+describe('source coordinates with CRLF line endings', () => {
+    it('locate returns the same line and column for LF and CRLF text', async () => {
+        const { locate } = await import('../src/rules/quotedExample');
+        const lf = 'one\ntwo\nmarker here';
+        const crlf = lf.replace(/\n/g, '\r\n');
+        const a = locate(lf, lf.indexOf('marker'), 6);
+        const b = locate(crlf, crlf.indexOf('marker'), 6);
+        expect([b.index, b.start]).toEqual([a.index, a.start]);
+        expect([a.index, a.start]).toEqual([2, 0]);
+    });
+});

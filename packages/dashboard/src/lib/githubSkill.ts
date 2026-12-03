@@ -7,7 +7,7 @@
 export type GithubSkillSource = { owner: string; repo: string; ref?: string; path: string };
 export type GithubSkillFile = { path: string; content: string };
 
-export const GITHUB_SKILL_LIMITS = { maxFiles: 40, maxBytes: 400_000, maxDepth: 3 };
+export const GITHUB_SKILL_LIMITS = { maxFiles: 40, maxBytes: 400_000, maxDepth: 3, maxRequests: 80, deadlineMs: 20_000, requestTimeoutMs: 8_000 };
 
 const NAME = /^[A-Za-z0-9_.-]{1,100}$/;
 const TEXT_FILE = /\.(?:md|mdc|txt|sh|bash|zsh|ps1|py|js|mjs|cjs|ts|json|ya?ml|toml|prompt|cursorrules)$|(?:^|\/)(?:SKILL|AGENTS|CLAUDE|GEMINI)\.md$|(?:^|\/)\.cursorrules$/i;
@@ -44,7 +44,7 @@ export function parseGithubSkillUrl(input: string): GithubSkillSource | { error:
 
 type ContentsEntry = { type: string; name: string; path: string; size: number; download_url: string | null };
 type FetchResponse = { ok: boolean; status: number; json(): Promise<any>; text(): Promise<string>; body?: ReadableStream<Uint8Array> | null };
-type Fetch = (url: string, init?: { headers?: Record<string, string>; redirect?: 'error' | 'manual' | 'follow' }) => Promise<FetchResponse>;
+type Fetch = (url: string, init?: { headers?: Record<string, string>; redirect?: 'error' | 'manual' | 'follow'; signal?: AbortSignal }) => Promise<FetchResponse>;
 
 const MAX_JSON_BYTES = 1_000_000;
 
@@ -87,13 +87,24 @@ export async function fetchGithubSkillFiles(source: GithubSkillSource, fetchImpl
   const base = `https://api.github.com/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}/contents/`;
   const query = source.ref ? `?ref=${encodeURIComponent(source.ref)}` : '';
 
+  // A bounded amount of work: request count, total time and per-request
+  // timeout. Running out stops early and marks the result partial.
+  const startedAt = Date.now();
+  let requests = 0;
+  const budgetLeft = () => requests < GITHUB_SKILL_LIMITS.maxRequests && Date.now() - startedAt < GITHUB_SKILL_LIMITS.deadlineMs;
+  const timed = (url: string, init: { headers: Record<string, string>; redirect: 'error' }) => {
+    requests++;
+    const signal = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(GITHUB_SKILL_LIMITS.requestTimeoutMs) : undefined;
+    return fetchImpl(url, signal ? { ...init, signal } : init);
+  };
+
   // No redirects anywhere: every request stays on the URL built here.
   const api = async (url: string): Promise<any> => {
-    let response = await fetchImpl(url, { headers, redirect: 'error' });
+    let response = await timed(url, { headers, redirect: 'error' });
     // A bad or expired token: public repositories work without one.
     if (response.status === 401 && headers.Authorization) {
       delete headers.Authorization;
-      response = await fetchImpl(url, { headers, redirect: 'error' });
+      response = await timed(url, { headers, redirect: 'error' });
     }
     if (response.status === 404) throw new GithubSkillError('Not found. The repository may be private, or the branch or folder may not exist.', 404);
     if (response.status === 403 || response.status === 429) throw new GithubSkillError('GitHub rate limit reached. Try again in a few minutes, or use the CLI: npx @promptsonar/cli audit-skills <folder>', 429);
@@ -118,10 +129,13 @@ export async function fetchGithubSkillFiles(source: GithubSkillSource, fetchImpl
   const visit = async (dir: string, depth: number) => {
     const entries = (await list(dir)).sort((a, b) => (a.name === 'SKILL.md' ? -1 : b.name === 'SKILL.md' ? 1 : a.path.localeCompare(b.path)));
     for (const entry of entries) {
-      if (files.length >= GITHUB_SKILL_LIMITS.maxFiles) { truncated = true; return; }
+      if (files.length >= GITHUB_SKILL_LIMITS.maxFiles || !budgetLeft()) { truncated = true; return; }
       if (entry.type === 'dir') {
         // Only dependency and VCS folders are skipped: a skill must not hide files in dist/ or build/.
-        if (depth < GITHUB_SKILL_LIMITS.maxDepth && !/^(?:node_modules|\.git)$/.test(entry.name)) await visit(entry.path, depth + 1);
+        if (/^(?:node_modules|\.git)$/.test(entry.name)) continue;
+        // A folder deeper than the limit is not read: the result is partial.
+        if (depth < GITHUB_SKILL_LIMITS.maxDepth) await visit(entry.path, depth + 1);
+        else truncated = true;
         continue;
       }
       if (entry.type !== 'file' || !TEXT_FILE.test(entry.path) || !entry.download_url) continue;
@@ -131,8 +145,9 @@ export async function fetchGithubSkillFiles(source: GithubSkillSource, fetchImpl
       const raw = new URL(entry.download_url);
       if (raw.protocol !== 'https:' || raw.hostname !== 'raw.githubusercontent.com') continue;
       // Public repository: raw files need no token, so none is sent.
-      const response = await fetchImpl(raw.toString(), { headers: {}, redirect: 'error' });
-      if (!response.ok) continue;
+      const response = await timed(raw.toString(), { headers: {}, redirect: 'error' });
+      // A file that could not be read makes the result partial, not clean.
+      if (!response.ok) { truncated = true; continue; }
       const content = await readCapped(response, GITHUB_SKILL_LIMITS.maxBytes - bytes);
       if (content === undefined) { truncated = true; continue; }
       bytes += Buffer.byteLength(content, 'utf-8');

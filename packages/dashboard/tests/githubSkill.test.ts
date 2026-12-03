@@ -128,3 +128,22 @@ describe("GitHub fetcher safety", () => {
     expect(result.truncated).toBe(true);
   });
 });
+
+describe("GitHub fetcher budget", () => {
+  it("stops after the request budget on a tree of empty folders and marks the result partial", async () => {
+    const tree: Record<string, Entry[]> = { s: [file("s/SKILL.md")] };
+    for (let i = 0; i < 200; i++) tree.s.push({ type: "dir", name: `d${i}`, path: `s/d${i}`, size: 0, download_url: null });
+    for (let i = 0; i < 200; i++) tree[`s/d${i}`] = [];
+    const { fetchImpl, calls } = fakeGithub(tree, { "https://raw.githubusercontent.com/acme/skills/main/s/SKILL.md": "# skill" });
+    const result = await fetchGithubSkillFiles({ owner: "acme", repo: "skills", path: "s" }, fetchImpl as any);
+    expect(result.truncated).toBe(true);
+    expect(calls.length).toBeLessThanOrEqual(GITHUB_SKILL_LIMITS.maxRequests + 1);
+  });
+
+  it("a file that cannot be read makes the result partial", async () => {
+    const { fetchImpl } = fakeGithub({ s: [file("s/SKILL.md"), file("s/gone.md")] }, { "https://raw.githubusercontent.com/acme/skills/main/s/SKILL.md": "# skill" });
+    const wrapped = async (url: string, init: any) => url.endsWith("gone.md") ? { ok: false, status: 500, json: async () => ({}), text: async () => "" } : fetchImpl(url, init);
+    const result = await fetchGithubSkillFiles({ owner: "acme", repo: "skills", path: "s" }, wrapped as any);
+    expect(result).toMatchObject({ truncated: true });
+  });
+});

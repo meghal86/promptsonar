@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${PROMPTSONAR_CLI:-npx -y @promptsonar/cli@^1.6.0} guard-skill",
+            "command": "${PROMPTSONAR_CLI:-npx -y @promptsonar/cli@1.6.0} guard-skill",
             "timeout": 90
           }
         ]

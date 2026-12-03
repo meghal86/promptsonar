@@ -128,7 +128,8 @@ export function locate(text: string, offset: number, length: number): { lines: s
             const start = offset - consumed;
             return { lines, index, start, end: Math.min(lines[index].length, start + length) };
         }
-        consumed = lineEnd + 1;
+        // Skip the actual line break: one character for LF, two for CRLF.
+        consumed = lineEnd + (text[lineEnd] === '\r' && text[lineEnd + 1] === '\n' ? 2 : 1);
     }
     return { lines, index: lines.length - 1, start: 0, end: 0 };
 }

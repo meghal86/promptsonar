@@ -22987,7 +22987,7 @@ var require_quotedExample = __commonJS({
           const start2 = offset - consumed;
           return { lines, index: index2, start: start2, end: Math.min(lines[index2].length, start2 + length) };
         }
-        consumed = lineEnd + 1;
+        consumed = lineEnd + (text[lineEnd] === "\r" && text[lineEnd + 1] === "\n" ? 2 : 1);
       }
       return { lines, index: lines.length - 1, start: 0, end: 0 };
     }
