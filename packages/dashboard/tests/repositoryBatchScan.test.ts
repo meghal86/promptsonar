@@ -54,7 +54,10 @@ describe("repository v2 uploaded batch scanning", () => {
     expect(report.issues.length).toBeGreaterThan(0);
     expect(report.impactedFiles.some(file => file.path.includes("CLAUDE.md"))).toBe(true);
     expect(report.reachablePaths.length).toBeGreaterThan(0);
-    expect(report.issues.some(issue => issue.provenance === "documentation")).toBe(true);
+    // Security findings in documentation are left out of the report (f93d140):
+    // docs routinely quote unsafe examples. The scan still records them.
+    expect(report.issues.some(issue => issue.provenance === "documentation")).toBe(false);
+    expect(scanResults.some(result => result.filePath.includes("docs/") && result.findings.length > 0)).toBe(true);
     expect(report.summary.productionIssueSummary?.total || 0).toBeGreaterThan(0);
     expect(diagnostics.findingsCount).toBe(totalFindings(scanResults));
     expect(diagnostics.rawIssuesCount).toBe(report.issues.length);

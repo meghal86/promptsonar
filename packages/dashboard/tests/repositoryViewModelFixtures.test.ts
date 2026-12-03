@@ -125,7 +125,10 @@ describe("repository explorer validation matrix", () => {
     ];
     const report = analyzeRepositoryExecution(root, scanResults);
     verifyPresentationPreservesReport(report);
-    expect(buildRepositoryExplorerViewModel(report).nonProduction.total).toBeGreaterThan(0);
+    // The documentation secret example is not a production issue and, being a
+    // security finding in docs, is left out of the report entirely (f93d140).
+    expect(buildRepositoryExplorerViewModel(report).nonProduction.total).toBe(0);
+    expect(report.issues.some(issue => issue.provenance === "production")).toBe(true);
   });
 
   it("preserves the PromptSonar self-scan report contract", () => {
@@ -154,7 +157,9 @@ describe("repository explorer validation matrix", () => {
       files[`prompts/agent-${index}.prompt`] = `Agent ${index}: route work to platform for shell, filesystem, network, and secret access.`;
     }
     const report = analyzeRepositoryExecution(createRepository(files));
-    const duplicatedPaths = Array.from({ length: 4 }).flatMap((_, copyIndex) =>
+    expect(report.reachablePaths.length).toBeGreaterThan(0);
+    const copies = Math.ceil(500 / report.reachablePaths.length);
+    const duplicatedPaths = Array.from({ length: copies }).flatMap((_, copyIndex) =>
       report.reachablePaths.map((pathItem, index) => ({
         ...pathItem,
         id: `${pathItem.id}:instance-${copyIndex}-${index}`,

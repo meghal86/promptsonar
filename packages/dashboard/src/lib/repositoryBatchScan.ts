@@ -11,6 +11,7 @@ import {
   CODE_THREAT_RISK,
   InMemoryRepositorySource,
   NON_PRODUCTION_PROVENANCE,
+  classifyRepositoryProvenance,
   type Finding,
   type McpFinding,
   type RepositoryFileContent,
@@ -263,15 +264,28 @@ export function buildRepositoryBatchScanDiagnostics({
   filesReceived: number;
   filesWritten: number;
   filesSkipped: number;
-  scanResults: Array<{ findings?: unknown[] }>;
+  scanResults: Array<{ filePath?: string; findings?: Array<{ rule_id?: string; category?: string }> | unknown[] }>;
   report: RepositoryExecutionReport;
   useClosure?: boolean;
 }): RepositoryBatchScanDiagnostics {
-  const hiddenReasons = Object.fromEntries(
+  const hiddenReasons: Record<string, number> = Object.fromEntries(
     Object.entries(report.summary.issuesByProvenance || {}).filter(([provenance]) =>
       NON_PRODUCTION_PROVENANCE.has(provenance as any),
     ),
   );
+  // Security findings in docs, examples, tests and fixtures never reach the
+  // report (they quote unsafe examples); count them so the UI can say so.
+  let excluded = 0;
+  for (const result of scanResults) {
+    if (!result.filePath) continue;
+    const provenance = classifyRepositoryProvenance(path.relative(REPORT_ROOT, result.filePath), '');
+    if (!NON_PRODUCTION_PROVENANCE.has(provenance)) continue;
+    const security = ((result.findings || []) as Array<{ rule_id?: string; category?: string }>)
+      .filter(finding => finding.category === 'security' || /^(?:sec_|MCP-)/.test(finding.rule_id || '')).length;
+    if (!security) continue;
+    excluded += security;
+    hiddenReasons[provenance] = (hiddenReasons[provenance] || 0) + security;
+  }
 
   const diagnostics: RepositoryBatchScanDiagnostics = {
     filesReceived,
@@ -281,7 +295,7 @@ export function buildRepositoryBatchScanDiagnostics({
     groupedFindingsCount: new Set(report.issues.map(issue => issue.ruleId)).size,
     rawIssuesCount: report.issues.length,
     reachablePathsCount: report.reachablePaths.length,
-    hiddenFindingsCount: Math.max(0, report.issues.length - (report.summary.productionIssueSummary?.total || 0)),
+    hiddenFindingsCount: Math.max(0, report.issues.length - (report.summary.productionIssueSummary?.total || 0)) + excluded,
     hiddenReasons,
     mode: 'browser-batched',
     cli: 'npx @promptsonar/cli repo . --json --output repository-report.json',

@@ -21,6 +21,7 @@ function reportForArtifact(item: typeof artifactCases[number], repository = true
   return {
     id: `report-${item.kind}`,
     version: "1",
+    schemaVersion: "1",
     generated_at: "2026-06-16T00:00:00.000Z",
     repository: { root: repository ? "/repo" : "/playground", name: repository ? "fixture" : "single input" },
     scanMode: "browser-bounded",
@@ -124,7 +125,7 @@ function reportForArtifact(item: typeof artifactCases[number], repository = true
     },
     findings: [],
     exports: { json: true, sarif: true, html: true, mapJson: true },
-  } as RepositoryExecutionReport;
+  } as unknown as RepositoryExecutionReport;
 }
 
 describe("artifact investigation view model", () => {

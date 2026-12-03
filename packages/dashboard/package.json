@@ -8,7 +8,8 @@
     "dev": "next dev",
     "build": "npm --prefix ../core run build && npm --prefix ../cli run build && next build",
     "start": "next start",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "test": "vitest run"
   },
   "dependencies": {
     "@promptsonar/core": "*",

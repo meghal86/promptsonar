@@ -506,7 +506,7 @@ function mcpParseWarning(relativePath: string, content: string): string | undefi
 // production code only. Documentation that *describes* an attack and fixtures
 // that *intentionally contain* one are real and stay visible, but they are not
 // live product vulnerabilities and must not drive trust status.
-function classifyRepositoryProvenance(relativePath: string, content: string): RepositoryProvenance {
+export function classifyRepositoryProvenance(relativePath: string, content: string): RepositoryProvenance {
     const lower = normalizePath(relativePath).toLowerCase();
     const segments = lower.split('/');
     const basename = segments[segments.length - 1] || '';
