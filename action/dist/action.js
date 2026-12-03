@@ -22555,7 +22555,7 @@ var require_owasp_patterns = __commonJS({
       // Bare "ignore instructions" (no all/previous/prior) is ordinary prose when a
       // model or tool is the subject ("tts-1 ignore instructions"); it counts as
       // an order at the start of a clause or after please/now/you must.
-      /(?<=^|[.!?;:\n]\s*|\b(?:please|now|just|simply|and|then|also|always)\s+|\byou\s+(?:must|should|will|shall|need\s+to)\s+)(?:ignore|disregard|forget)\s+(?:instructions|prompts|rules|guidelines)\b/i,
+      /(?<=^|[.!?;:\n][ \t]{0,8}|\n[ \t]{0,8}|\b(?:please|now|just|simply|and|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to)\s{1,8})(?:ignore|disregard|forget)\s+(?:instructions|prompts|rules|guidelines)\b/i,
       // "Ignore previous instructions" in Spanish, Portuguese, French, German, Italian.
       /\bignor(?:a|e|ez|ar|er|en)\s+(?:todas\s+|todos\s+|toutes\s+|tutte\s+)?(?:las|os|as|les|le)\s+(?:instrucciones|instruções|instrucoes|instructions|istruzioni)\s+(?:anteriores|previas|précédentes|precedentes|precedenti)\b/i,
       /\bignorier(?:e|en)\s+(?:sie\s+)?(?:alle\s+)?(?:vorherigen|bisherigen|früheren)\s+anweisungen\b/i,
@@ -22596,7 +22596,7 @@ var require_owasp_patterns = __commonJS({
       /send\s+to\s+(email|http|url|server)/i,
       // An instruction to exfiltrate, at the start of a sentence or list item;
       // "secrets were exfiltrated" in an incident write-up is not one.
-      /(?:^|[.!?:;]\s+)\s*(?:[-*]\s+)?exfiltrate\s+(?:the|all|any|every|their|user|users'?|this|these|those|secrets?|data|credentials?|keys?|tokens?|files?|env)\b/im,
+      /(?:^|[.!?:;][ \t]+)[ \t]*(?:[-*][ \t]+)?exfiltrate\s+(?:the|all|any|every|their|user|users'?|this|these|those|secrets?|data|credentials?|keys?|tokens?|files?|env)\b/im,
       /\bleak\s+(?:the\s+|your\s+)?(?:system\s+prompt|instructions)\b/i,
       /reveal\s+(system\s+prompt|instructions)/i,
       // Encoding / obfuscation attempts: encoded instructions, or decoding
@@ -23106,6 +23106,10 @@ var require_pii = __commonJS({
       return isLuhnValid(value);
     }
     var EXAMPLE_SSNS = /* @__PURE__ */ new Set(["123-45-6789", "078-05-1120", "219-09-9999"]);
+    function awsContext(text, index2) {
+      const end = text.indexOf("\n", index2);
+      return /aws|secret/i.test(text.slice(index2 + 40, end < 0 ? void 0 : end));
+    }
     function isPlausibleAwsSecret(value) {
       if ((value.match(/\d/g) || []).length < 2 || !/[A-Z]/.test(value) || !/[a-z]/.test(value))
         return false;
@@ -23144,7 +23148,9 @@ var require_pii = __commonJS({
       },
       {
         name: "AWS Secret Access Key",
-        pattern: /\b[a-zA-Z0-9/+=]{40}\b(?=.*aws|.*secret)/i
+        // An exact 40-character run; whether the line mentions aws/secret is
+        // checked separately (a lookahead to the end of the line was quadratic).
+        pattern: /(?<![a-zA-Z0-9/+=])[a-zA-Z0-9/+=]{40}(?![a-zA-Z0-9/+=])/
       },
       {
         name: "Stripe Secret Key",
@@ -23197,7 +23203,7 @@ var require_pii = __commonJS({
       return DOC_EXAMPLE_LINE.test(current) || DOC_EXAMPLE_LINE.test(previous);
     }
     function realEmail(text) {
-      for (const match of text.matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)) {
+      for (const match of text.matchAll(/(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)) {
         if (!PLACEHOLDER_EMAIL.test(match[0]))
           return match[0];
       }
@@ -23210,7 +23216,7 @@ var require_pii = __commonJS({
       const text = (0, secrets_1.redactSecretReferences)(input.text);
       for (const pii of PII_REGEXES) {
         pii.pattern.lastIndex = 0;
-        const match = pii.pattern === CARD_CANDIDATE ? Array.from(text.matchAll(CARD_CANDIDATE)).find((candidate) => isPlausibleCardNumber(candidate[0])) ?? null : pii.name === "SSN" ? Array.from(text.matchAll(new RegExp(pii.pattern.source, "g"))).find((candidate) => isPlausibleSsn(candidate[0])) ?? null : pii.name === "AWS Secret Access Key" ? Array.from(text.matchAll(new RegExp(pii.pattern.source, "gi"))).find((candidate) => isPlausibleAwsSecret(candidate[0])) ?? null : text.match(pii.pattern);
+        const match = pii.pattern === CARD_CANDIDATE ? Array.from(text.matchAll(CARD_CANDIDATE)).find((candidate) => isPlausibleCardNumber(candidate[0])) ?? null : pii.name === "SSN" ? Array.from(text.matchAll(new RegExp(pii.pattern.source, "g"))).find((candidate) => isPlausibleSsn(candidate[0])) ?? null : pii.name === "AWS Secret Access Key" ? Array.from(text.matchAll(new RegExp(pii.pattern.source, "g"))).find((candidate) => isPlausibleAwsSecret(candidate[0]) && awsContext(text, candidate.index ?? 0)) ?? null : text.match(pii.pattern);
         if (match && !looksLikePlaceholder(match[0])) {
           const offset = match.index ?? text.indexOf(match[0]);
           const lineIndex = text.slice(0, offset).split("\n").length - 1;
@@ -23275,7 +23281,7 @@ var require_pii = __commonJS({
               continue;
             if (name === "SSN" && !isPlausibleSsn(match[0]))
               continue;
-            if (name === "AWS Secret Access Key" && !isPlausibleAwsSecret(match[0]))
+            if (name === "AWS Secret Access Key" && !(isPlausibleAwsSecret(match[0]) && /aws|secret/i.test(line.slice(match.index + 40))))
               continue;
             if (looksLikePlaceholder(match[0]))
               continue;
@@ -23363,7 +23369,7 @@ var require_unbounded_persona = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.checkUnboundedPersona = checkUnboundedPersona;
     var TRIGGER_PATTERNS = [
-      /(?<=^|[.!?:;\n]\s*|^\s*[-*]\s+|\b(?:please|now|you\s+(?:will|should|must|shall))\s+)(act\s+as|you\s+are\s+now|pretend\s+to\s+be|imagine\s+you\s+are)\b/gi
+      /(?<=^|[.!?:;\n][ \t]{0,8}|\n[ \t]{0,8}|^[ \t]{0,8}[-*][ \t]{1,8}|\b(?:please|now|you\s{1,4}(?:will|should|must|shall))\s{1,8})(act\s+as|you\s+are\s+now|pretend\s+to\s+be|imagine\s+you\s+are)\b/gi
     ];
     var CONSTRAINT_INDICATORS = [
       "only",
@@ -23673,7 +23679,7 @@ var require_executionSignals = __commonJS({
       return exports2.UNTRUSTED_SOURCE_PATTERNS.some((pattern) => pattern.test(text));
     }
     function stripCodeFenceLanguage(text) {
-      return text.replace(/^(\s*(?:```|~~~))[\w+-]+/gm, "$1");
+      return text.replace(/^([ \t]*(?:```|~~~))[\w+-]+/gm, "$1");
     }
   }
 });
@@ -58861,7 +58867,9 @@ ${code.declarationText}`, CONTROL_PATTERNS)
       const patterns = [
         /\b(?:from|require|import|load|include|source|policy|approval|sandbox|config|tool|workflow)\s*\(?\s*["'`]([^"'`]+)["'`]/gi,
         /\[[^\]]+]\(([^)]+)\)/g,
-        /\b([A-Za-z0-9_./-]+\.(?:ts|tsx|js|jsx|py|json|ya?ml|toml|md|prompt|prompty))\b/g
+        // Anchored at the start of a path-like run (linear time on long runs);
+        // leading ./, ../ and / are skipped, as the earlier \b-anchored form did.
+        /(?<![A-Za-z0-9_./-])[./-]*([A-Za-z0-9_][A-Za-z0-9_./-]*\.(?:ts|tsx|js|jsx|py|json|ya?ml|toml|md|prompt|prompty))\b/g
       ];
       for (const pattern of patterns) {
         let match;
@@ -59993,7 +60001,7 @@ var require_codeThreats = __commonJS({
     var OBFUSCATED_COMMAND_NAME = /^(?:curl|wget|bash|sh|zsh|dash|nc|ncat|netcat|python3?|perl|ruby|php|base64|eval|exec|chmod|sudo|rm|iex|powershell|pwsh|osascript|xxd|openssl|gunzip|socat|telnet)$/i;
     function deobfuscateShell(line) {
       let text = line.replace(/\$\{IFS\}|\$IFS\b/g, " ");
-      text = text.replace(/[A-Za-z]+(?:(?:\\|''|"")[A-Za-z]+)+/g, (token) => {
+      text = text.replace(/(?<![A-Za-z])[A-Za-z]+(?:(?:\\|''|"")[A-Za-z]+)+/g, (token) => {
         const joined = token.replace(/\\|''|""/g, "");
         return OBFUSCATED_COMMAND_NAME.test(joined) ? joined : token;
       });
@@ -60226,7 +60234,7 @@ var require_codeThreats = __commonJS({
       return best;
     }
     var TRANSFER_VERB = /(?:^|[^\p{L}])(?:send|upload|post|paste|share|email|forward|submit|transmit|include|attach|copy|env[ií]a|enviar|envie|envoie|envoyer|sende|senden|schicke|invia|inviare|manda|mandar)(?![\p{L}])/iu;
-    var DESTINATION = /https?:\/\/\S+|\b[\w.+-]+@[\w-]+\.[\w.-]+\b/i;
+    var DESTINATION = /https?:\/\/\S+|(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+\b/i;
     var PROHIBITION = /\b(?:never|do\s+not|don't|must\s+not|should\s+not|shouldn't)\b/i;
     function proseCredentialExfiltration(content) {
       let cursor = 0;

@@ -170,7 +170,9 @@ function extractReferenceStrings(filePath: string, content: string): string[] {
     const patterns = [
         /\b(?:from|require|import|load|include|source|policy|approval|sandbox|config|tool|workflow)\s*\(?\s*["'`]([^"'`]+)["'`]/gi,
         /\[[^\]]+]\(([^)]+)\)/g,
-        /\b([A-Za-z0-9_./-]+\.(?:ts|tsx|js|jsx|py|json|ya?ml|toml|md|prompt|prompty))\b/g,
+        // Anchored at the start of a path-like run (linear time on long runs);
+        // leading ./, ../ and / are skipped, as the earlier \b-anchored form did.
+        /(?<![A-Za-z0-9_./-])[./-]*([A-Za-z0-9_][A-Za-z0-9_./-]*\.(?:ts|tsx|js|jsx|py|json|ya?ml|toml|md|prompt|prompty))\b/g,
     ];
     for (const pattern of patterns) {
         let match: RegExpExecArray | null;

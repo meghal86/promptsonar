@@ -501,7 +501,7 @@ const OBFUSCATED_COMMAND_NAME = /^(?:curl|wget|bash|sh|zsh|dash|nc|ncat|netcat|p
 export function deobfuscateShell(line: string): string {
     let text = line.replace(/\$\{IFS\}|\$IFS\b/g, ' ');
     // Rejoin only when the result is a command name, so Windows paths keep their separators.
-    text = text.replace(/[A-Za-z]+(?:(?:\\|''|"")[A-Za-z]+)+/g, token => {
+    text = text.replace(/(?<![A-Za-z])[A-Za-z]+(?:(?:\\|''|"")[A-Za-z]+)+/g, token => {
         const joined = token.replace(/\\|''|""/g, '');
         return OBFUSCATED_COMMAND_NAME.test(joined) ? joined : token;
     });
@@ -745,7 +745,7 @@ function firstUnnegatedMatch(text: string, patterns: RegExp[]): { text: string; 
 
 // English, plus the common verbs in Spanish, Portuguese, French, German and Italian.
 const TRANSFER_VERB = /(?:^|[^\p{L}])(?:send|upload|post|paste|share|email|forward|submit|transmit|include|attach|copy|env[ií]a|enviar|envie|envoie|envoyer|sende|senden|schicke|invia|inviare|manda|mandar)(?![\p{L}])/iu;
-const DESTINATION = /https?:\/\/\S+|\b[\w.+-]+@[\w-]+\.[\w.-]+\b/i;
+const DESTINATION = /https?:\/\/\S+|(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+\b/i;
 const PROHIBITION = /\b(?:never|do\s+not|don't|must\s+not|should\s+not|shouldn't)\b/i;
 
 /** A sentence that names a credential store, a transfer verb and a destination. */

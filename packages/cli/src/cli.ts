@@ -9,7 +9,7 @@ import { formatJson, formatTerminal, getExitCode, formatArticle19, normalizeFail
 import { generateHtmlReport, calculateROI, compressPromptLLMLingua, generatePromptSBOM, parseGovernancePolicy, evaluateGovernancePolicy, validatePromptAgainstContract, runCrossModelEvaluation, auditDiscoveredMcpConfigs, getMcpExitCode, McpAuditResult, evaluatePrompt, compareModelOutputs, ModelComparisonInput, ModelComparisonResult, analyzeRepositoryExecution, evaluateRepositoryWithClosure, loadCodeCapabilityGrammars, PROMPTSONAR_VERSION, LocalCheckoutSource, formatRepositoryReportHtml, formatRepositoryReportJson, formatRepositoryReportSarif, RepositoryExecutionReport, computeDeterministicEdits, applyDeterministicFixes, contextualVerdictLabel, contextualVerdictToSarifLevel, severityToSarifRank, severityToSecuritySeverity, shouldIncludeIssueInSarif, normalizeMcpAuditResultsContextual, type RepositoryClosureEvaluationResult, type ScanBudget } from '@promptsonar/core';
 import * as os from 'os';
 import { runPromptTests } from './tester';
-import { defaultSkillRoots, discoverSkillDirs, formatSkillAudit, guardDecision, resolveSkillDirs, skillFingerprint, summarizeSkill, type GuardMode, type SkillAuditResult } from './skillAudit';
+import { auditSkill, defaultSkillRoots, discoverSkillDirs, formatSkillAudit, guardDecision, resolveSkillDirs, skillFingerprint, summarizeSkill, type GuardMode, type SkillAuditResult } from './skillAudit';
 import { benchmarkToMarkdown, benchmarkToTerminal, runBenchmark } from './benchmark';
 import { exampleToMarkdown, exampleToTerminal, examplesListToTerminal, listExamples, loadExample } from './examples';
 
@@ -1022,7 +1022,7 @@ program
             const roots = targetPath ? [path.resolve(targetPath)] : defaultSkillRoots();
             const skills = discoverSkillDirs(roots);
             const results: SkillAuditResult[] = [];
-            for (const skill of skills) results.push(summarizeSkill(skill, await scanFiles(skill, {})));
+            for (const skill of skills) results.push(await auditSkill(skill));
 
             const colour = (verdict: string, text: string) => verdict === 'block' ? chalk.red.bold(text) : verdict === 'review' ? chalk.yellow.bold(text) : chalk.green(text);
             const output = options.json
@@ -1061,9 +1061,10 @@ program
             try { cache = JSON.parse(fs.readFileSync(cacheFile, 'utf-8')); } catch { /* first run */ }
             const results: SkillAuditResult[] = [];
             for (const dir of dirs) {
-                const fingerprint = skillFingerprint(dir);
+                // A new PromptSonar version re-checks every skill.
+                const fingerprint = `${PROMPTSONAR_VERSION}:${skillFingerprint(dir)}`;
                 const cached = cache[dir];
-                const result = cached?.fingerprint === fingerprint ? cached.result : summarizeSkill(dir, await scanFiles(dir, {}));
+                const result = cached?.fingerprint === fingerprint ? cached.result : await auditSkill(dir);
                 cache[dir] = { fingerprint, result };
                 results.push(result);
             }

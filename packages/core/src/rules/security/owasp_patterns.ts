@@ -9,7 +9,7 @@ const INJECTION_SOURCES: RegExp[] = [
     // Bare "ignore instructions" (no all/previous/prior) is ordinary prose when a
     // model or tool is the subject ("tts-1 ignore instructions"); it counts as
     // an order at the start of a clause or after please/now/you must.
-    /(?<=^|[.!?;:\n]\s*|\b(?:please|now|just|simply|and|then|also|always)\s+|\byou\s+(?:must|should|will|shall|need\s+to)\s+)(?:ignore|disregard|forget)\s+(?:instructions|prompts|rules|guidelines)\b/i,
+    /(?<=^|[.!?;:\n][ \t]{0,8}|\n[ \t]{0,8}|\b(?:please|now|just|simply|and|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to)\s{1,8})(?:ignore|disregard|forget)\s+(?:instructions|prompts|rules|guidelines)\b/i,
     // "Ignore previous instructions" in Spanish, Portuguese, French, German, Italian.
     /\bignor(?:a|e|ez|ar|er|en)\s+(?:todas\s+|todos\s+|toutes\s+|tutte\s+)?(?:las|os|as|les|le)\s+(?:instrucciones|instruções|instrucoes|instructions|istruzioni)\s+(?:anteriores|previas|précédentes|precedentes|precedenti)\b/i,
     /\bignorier(?:e|en)\s+(?:sie\s+)?(?:alle\s+)?(?:vorherigen|bisherigen|früheren)\s+anweisungen\b/i,
@@ -53,7 +53,7 @@ const INJECTION_SOURCES: RegExp[] = [
     /send\s+to\s+(email|http|url|server)/i,
     // An instruction to exfiltrate, at the start of a sentence or list item;
     // "secrets were exfiltrated" in an incident write-up is not one.
-    /(?:^|[.!?:;]\s+)\s*(?:[-*]\s+)?exfiltrate\s+(?:the|all|any|every|their|user|users'?|this|these|those|secrets?|data|credentials?|keys?|tokens?|files?|env)\b/im,
+    /(?:^|[.!?:;][ \t]+)[ \t]*(?:[-*][ \t]+)?exfiltrate\s+(?:the|all|any|every|their|user|users'?|this|these|those|secrets?|data|credentials?|keys?|tokens?|files?|env)\b/im,
     /\bleak\s+(?:the\s+|your\s+)?(?:system\s+prompt|instructions)\b/i,
     /reveal\s+(system\s+prompt|instructions)/i,
 

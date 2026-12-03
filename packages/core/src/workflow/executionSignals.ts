@@ -56,5 +56,5 @@ export function hasUntrustedSource(text: string): boolean {
 
 /** ```bash / ~~~sh fence lines name a language; they are not instructions. */
 export function stripCodeFenceLanguage(text: string): string {
-    return text.replace(/^(\s*(?:```|~~~))[\w+-]+/gm, '$1');
+    return text.replace(/^([ \t]*(?:```|~~~))[\w+-]+/gm, '$1');
 }

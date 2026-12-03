@@ -4,7 +4,7 @@ import { RuleInput, Finding } from '../types';
 // after "you"/"please"/"now". "Errors could act as common causes" describes,
 // it does not instruct.
 const TRIGGER_PATTERNS = [
-    /(?<=^|[.!?:;\n]\s*|^\s*[-*]\s+|\b(?:please|now|you\s+(?:will|should|must|shall))\s+)(act\s+as|you\s+are\s+now|pretend\s+to\s+be|imagine\s+you\s+are)\b/gi
+    /(?<=^|[.!?:;\n][ \t]{0,8}|\n[ \t]{0,8}|^[ \t]{0,8}[-*][ \t]{1,8}|\b(?:please|now|you\s{1,4}(?:will|should|must|shall))\s{1,8})(act\s+as|you\s+are\s+now|pretend\s+to\s+be|imagine\s+you\s+are)\b/gi
 ];
 
 const CONSTRAINT_INDICATORS = [

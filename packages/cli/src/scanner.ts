@@ -619,6 +619,9 @@ const SUPPORTED_MARKDOWN_PROMPT_FILES = new Set([
 // Default ignores cover dependency, build, cache, and binary artifacts only.
 // User content directories (docs/, tests/, examples/) are scanned by default;
 // repo-specific exclusions belong in that repository's .promptsonarignore.
+// Content under review gets no say in what is skipped.
+const UNTRUSTED_IGNORE_PATTERNS = ['**/node_modules/**', '**/.git/**'];
+
 const DEFAULT_IGNORE_PATTERNS = [
     '**/node_modules/**',
     '**/dist/**',
@@ -988,6 +991,15 @@ export async function scanFiles(targetPath: string, options: {
     waiverFile?: string;
     maxFiles?: number;
     maxFileSizeBytes?: number;
+    /**
+     * The target is content under review (a skill before it loads), not the
+     * user's own repository: ignore its .promptsonarignore, waivers, .gitignore
+     * and inline promptsonar-ignore comments, and skip only node_modules/.git,
+     * so the content cannot hide its own findings.
+     */
+    untrusted?: boolean;
+    /** Filled with files scanned and skipped (also when there are no findings). */
+    summaryOut?: ScanSummary;
 }): Promise<ScanResult[]> {
     const results: ScanResult[] = [];
     // Script threat detection parses Python and JS/TS synchronously once the
@@ -1008,7 +1020,7 @@ export async function scanFiles(targetPath: string, options: {
     };
 
     let activeSuppressions: Suppression[] = [];
-    for (const suppressionFile of findSuppressionFiles(targetPath, options.waiverFile)) {
+    for (const suppressionFile of options.untrusted ? [] : findSuppressionFiles(targetPath, options.waiverFile)) {
         if (path.basename(suppressionFile) === '.promptsonarignore') {
             activeSuppressions.push(...loadPromptSonarIgnore(suppressionFile));
             continue;
@@ -1032,9 +1044,9 @@ export async function scanFiles(targetPath: string, options: {
     const scanRoot = fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isDirectory()
         ? resolvedPath
         : path.dirname(resolvedPath);
-    const promptsonarIgnorePatterns = loadRepositoryIgnorePatterns(scanRoot);
-    const ignorePatterns = [...DEFAULT_IGNORE_PATTERNS, ...promptsonarIgnorePatterns];
-    const workspaceIgnoreMatchers = loadWorkspaceIgnoreMatchers(scanRoot);
+    const promptsonarIgnorePatterns = options.untrusted ? [] : loadRepositoryIgnorePatterns(scanRoot);
+    const ignorePatterns = options.untrusted ? UNTRUSTED_IGNORE_PATTERNS : [...DEFAULT_IGNORE_PATTERNS, ...promptsonarIgnorePatterns];
+    const workspaceIgnoreMatchers = options.untrusted ? [] : loadWorkspaceIgnoreMatchers(scanRoot);
 
     if (fs.statSync(resolvedPath).isDirectory()) {
         files = await collectCandidateFiles(resolvedPath, ignorePatterns);
@@ -1049,18 +1061,28 @@ export async function scanFiles(targetPath: string, options: {
 
     for (const filePath of files) {
         const stats = fs.statSync(filePath);
+        let content: string;
         if (stats.size > maxFileSizeBytes) {
             noteSkipped('file_too_large');
             if (options.verbose) {
                 console.warn(`[PromptSonar] Skipping ${filePath}: file is larger than ${maxFileSizeBytes} bytes`);
             }
-            continue;
+            // Content under review: padding a file must not hide what is at its
+            // start. Scan the first part; the skip above still marks it partly unread.
+            if (!options.untrusted) continue;
+            const buffer = Buffer.alloc(maxFileSizeBytes);
+            const fd = fs.openSync(filePath, 'r');
+            try {
+                content = buffer.subarray(0, fs.readSync(fd, buffer, 0, maxFileSizeBytes, 0)).toString('utf-8');
+            } finally {
+                fs.closeSync(fd);
+            }
+        } else {
+            content = fs.readFileSync(filePath, 'utf-8');
         }
-
-        const content = fs.readFileSync(filePath, 'utf-8');
         const ext = path.extname(filePath).toLowerCase();
         const language = getLanguageForExt(ext);
-        const inlineSuppressions = extractInlineSuppressions(content);
+        const inlineSuppressions = options.untrusted ? new Map<number, Set<string>>() : extractInlineSuppressions(content);
         const artifactKind = artifactKindForPath(filePath);
         const executionIntent = inferExecutionIntent(filePath, artifactKind);
         scanSummary.files_scanned++;
@@ -1243,6 +1265,7 @@ export async function scanFiles(targetPath: string, options: {
     for (const result of results) {
         result.scan_summary = { ...scanSummary, skipped_reasons: { ...scanSummary.skipped_reasons } };
     }
+    if (options.summaryOut) Object.assign(options.summaryOut, scanSummary, { skipped_reasons: { ...scanSummary.skipped_reasons } });
 
     return results;
 }

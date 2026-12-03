@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import type { ScanResult } from './scanner';
+import * as crypto from 'crypto';
+import { scanFiles, type ScanResult, type ScanSummary } from './scanner';
 
 /**
  * Where agent harnesses load skills from. Each skill is a directory holding a
@@ -84,16 +85,20 @@ export interface SkillAuditResult {
     verdict: SkillVerdict;
     worstSeverity: string;
     files: number;
+    /** Files in the skill that were not scanned (too large, too many, unreadable). */
+    skippedFiles?: number;
     findings: SkillAuditFinding[];
 }
 
 /** One skill's verdict: CRITICAL blocks, HIGH needs review, anything less is OK. */
-export function summarizeSkill(skillDir: string, results: ScanResult[]): SkillAuditResult {
+export function summarizeSkill(skillDir: string, results: ScanResult[], summary?: ScanSummary): SkillAuditResult {
     const findings: SkillAuditFinding[] = results.flatMap(result => result.findings
         .filter(finding => !finding.waived)
         .map(finding => ({
             rule_id: finding.rule_id,
-            severity: String(finding.severity).toLowerCase(),
+            // A skill's own folder layout (examples/, tests/, docs/) must not lower
+            // its verdict: use the rule's severity, not the location-adjusted one.
+            severity: String(finding.original_severity || finding.severity).toLowerCase(),
             file: path.relative(skillDir, result.filePath) || path.basename(result.filePath),
             line: finding.line,
             message: finding.message,
@@ -102,8 +107,17 @@ export function summarizeSkill(skillDir: string, results: ScanResult[]): SkillAu
         .filter((finding, index, all) => all.findIndex(other => other.rule_id === finding.rule_id && other.file === finding.file && other.line === finding.line) === index)
         .sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0));
     const worstSeverity = findings[0]?.severity || 'none';
-    const verdict: SkillVerdict = worstSeverity === 'critical' ? 'block' : worstSeverity === 'high' ? 'review' : 'ok';
-    return { skill: path.basename(skillDir), path: skillDir, verdict, worstSeverity, files: results.length, findings };
+    const skippedFiles = summary?.files_skipped || 0;
+    // Files that were not read cannot be vouched for: at least REVIEW.
+    const verdict: SkillVerdict = worstSeverity === 'critical' ? 'block' : worstSeverity === 'high' || skippedFiles > 0 ? 'review' : 'ok';
+    return { skill: path.basename(skillDir), path: skillDir, verdict, worstSeverity, files: summary?.files_scanned ?? results.length, ...(skippedFiles ? { skippedFiles } : {}), findings };
+}
+
+/** Scan one skill as untrusted content (its own ignore files and comments do not apply). */
+export async function auditSkill(skillDir: string): Promise<SkillAuditResult> {
+    const summary = {} as ScanSummary;
+    const results = await scanFiles(skillDir, { untrusted: true, summaryOut: summary });
+    return summarizeSkill(skillDir, results, summary);
 }
 
 const LABEL: Record<SkillVerdict, string> = { block: 'BLOCK ', review: 'REVIEW', ok: 'OK    ' };
@@ -116,6 +130,7 @@ export function formatSkillAudit(results: SkillAuditResult[], color: (verdict: S
     for (const result of [...results].sort((a, b) => order[a.verdict] - order[b.verdict] || a.skill.localeCompare(b.skill))) {
         lines.push(`${color(result.verdict, LABEL[result.verdict])}  ${result.skill}  ${result.path}`);
         if (result.verdict === 'ok') continue;
+        if (result.skippedFiles) lines.push(`          ${result.skippedFiles} file(s) were not scanned (too large or too many); review them by hand.`);
         for (const finding of result.findings.filter(f => RANK[f.severity] >= 3).slice(0, 3)) {
             lines.push(`          ${finding.severity.toUpperCase()} ${finding.rule_id}  ${finding.file}:${finding.line}  ${finding.message}`);
         }
@@ -151,32 +166,33 @@ export function resolveSkillDirs(skill: string, roots: string[]): string[] {
     return inPlugin.length ? inPlugin : matches;
 }
 
-/** Changes when any file in the skill changes (size or modification time). */
+/**
+ * A SHA-256 over every file's path and content (node_modules and .git
+ * excepted): any change to what the scanner reads changes it. Size and
+ * modification time are not enough, since both can be preserved by an edit.
+ */
 export function skillFingerprint(skillDir: string): string {
-    let size = 0;
-    let latest = 0;
-    let count = 0;
+    const hash = crypto.createHash('sha256');
     const visit = (dir: string, depth: number) => {
         let entries: fs.Dirent[];
         try {
-            entries = fs.readdirSync(dir, { withFileTypes: true });
+            entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
         } catch {
             return;
         }
         for (const entry of entries) {
-            if (SKIP.has(entry.name)) continue;
+            if (entry.name === 'node_modules' || entry.name === '.git') continue;
             const child = path.join(dir, entry.name);
             if (entry.isDirectory() && depth < MAX_DEPTH) visit(child, depth + 1);
             else if (entry.isFile()) {
-                const stat = fs.statSync(child);
-                size += stat.size;
-                latest = Math.max(latest, stat.mtimeMs);
-                count++;
+                hash.update(path.relative(skillDir, child)).update('\0');
+                try { hash.update(fs.readFileSync(child)); } catch { hash.update('unreadable'); }
+                hash.update('\0');
             }
         }
     };
     visit(skillDir, 0);
-    return `${count}:${size}:${Math.round(latest)}`;
+    return hash.digest('hex');
 }
 
 export type GuardMode = 'ask' | 'deny' | 'off';

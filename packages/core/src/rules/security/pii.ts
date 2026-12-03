@@ -37,6 +37,12 @@ const EXAMPLE_SSNS = new Set(['123-45-6789', '078-05-1120', '219-09-9999']);
  * entropy. A slash-separated list of names ("Citrix/F5/Pulse/Fortinet/PaloAlto/
  * Cisco/") or a file path of the same length is not one.
  */
+/** The rest of the line after a candidate key mentions aws or secret. */
+function awsContext(text: string, index: number): boolean {
+    const end = text.indexOf('\n', index);
+    return /aws|secret/i.test(text.slice(index + 40, end < 0 ? undefined : end));
+}
+
 export function isPlausibleAwsSecret(value: string): boolean {
     if ((value.match(/\d/g) || []).length < 2 || !/[A-Z]/.test(value) || !/[a-z]/.test(value)) return false;
     const counts = new Map<string, number>();
@@ -73,7 +79,9 @@ const PII_REGEXES = [
     },
     { 
         name: "AWS Secret Access Key", 
-        pattern: /\b[a-zA-Z0-9/+=]{40}\b(?=.*aws|.*secret)/i 
+        // An exact 40-character run; whether the line mentions aws/secret is
+        // checked separately (a lookahead to the end of the line was quadratic).
+        pattern: /(?<![a-zA-Z0-9/+=])[a-zA-Z0-9/+=]{40}(?![a-zA-Z0-9/+=])/ 
     },
     { 
         name: "Stripe Secret Key", 
@@ -145,7 +153,7 @@ function isDocumentedExample(text: string, index: number): boolean {
 
 /** An email in a prompt is contact information, not a credential: MEDIUM, and only when it is not a placeholder. */
 function realEmail(text: string): string | undefined {
-    for (const match of text.matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)) {
+    for (const match of text.matchAll(/(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)) {
         if (!PLACEHOLDER_EMAIL.test(match[0])) return match[0];
     }
     return undefined;
@@ -166,7 +174,7 @@ export function checkPii(input: RuleInput): Finding[] {
             : pii.name === 'SSN'
                 ? Array.from(text.matchAll(new RegExp(pii.pattern.source, 'g'))).find(candidate => isPlausibleSsn(candidate[0])) ?? null
                 : pii.name === 'AWS Secret Access Key'
-                    ? Array.from(text.matchAll(new RegExp(pii.pattern.source, 'gi'))).find(candidate => isPlausibleAwsSecret(candidate[0])) ?? null
+                    ? Array.from(text.matchAll(new RegExp(pii.pattern.source, 'g'))).find(candidate => isPlausibleAwsSecret(candidate[0]) && awsContext(text, candidate.index ?? 0)) ?? null
                     : text.match(pii.pattern);
         // Only fire on a real value-shaped match, not a documentation placeholder.
         if (match && !looksLikePlaceholder(match[0])) {
@@ -252,7 +260,7 @@ export function scanContentForSecrets(content: string, filePath?: string): Conte
                 // plausible card (issuer prefix, not a test number, Luhn-valid).
                 if (name === 'Credit Card' && !isPlausibleCardNumber(match[0])) continue;
                 if (name === 'SSN' && !isPlausibleSsn(match[0])) continue;
-                if (name === 'AWS Secret Access Key' && !isPlausibleAwsSecret(match[0])) continue;
+                if (name === 'AWS Secret Access Key' && !(isPlausibleAwsSecret(match[0]) && /aws|secret/i.test(line.slice(match.index + 40)))) continue;
                 // A commented-out or placeholder value is documentation, not a
                 // live secret (e.g. `# API_KEY = "your-key-here"`).
                 if (looksLikePlaceholder(match[0])) continue;
