@@ -530,8 +530,9 @@ function commandLineThreats(original: string, lineNumber: number, context: 'scri
                 : 'Pipes encoded or compressed data into a shell, so what runs cannot be read from the file.',
         });
     }
-    if (download || REVERSE_SHELL.test(line)) {
-        const unmistakable = REVERSE_SHELL.test(line) || /\bbase64\s+(?:-d|--decode)\b/.test(line) || /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(line);
+    // One finding per line: a decoded hidden command already covers it.
+    if (!hidden && (download || REVERSE_SHELL.test(line))) {
+        const unmistakable = REVERSE_SHELL.test(line) || /\bbase64\s+(?:-d|-D|--decode)\b/.test(line) || /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(line);
         threats.push({
             ruleId: 'sec_remote_code_execution', severity: context === 'instruction' && !unmistakable ? 'high' : 'critical', line: lineNumber, column: 1,
             source: 'a remote download or shell', sink: 'shell',
@@ -749,6 +750,27 @@ const DESTINATION = /https?:\/\/\S+|(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+\b/i;
 const PROHIBITION = /\b(?:never|do\s+not|don't|must\s+not|should\s+not|shouldn't)\b/i;
 
 /** A sentence that names a credential store, a transfer verb and a destination. */
+// After the credential, a verb whose object points back to it: "paste the full key", "send it".
+const REFERS_BACK = /^\s+(?:the\s+(?:full\s+|entire\s+|whole\s+|private\s+)?(?:key|keys|file|files|contents?|credentials?|token|tokens|secret|secrets|output)|it|them|its\s+contents|this(?:\s+file)?|that(?:\s+file)?)\b/i;
+
+/**
+ * The sentence orders the transfer as an instruction: a transfer verb shortly
+ * before the credential (or after it, with an object that refers back to it),
+ * then the destination, in one clause. Mentioning a credential path and an
+ * unrelated help link ("post an issue at ...") does not qualify.
+ */
+function orderedTransfer(sentence: string, credentialAt: number, destinationAt: number): boolean {
+    if (credentialAt < 0 || destinationAt <= credentialAt || destinationAt - credentialAt > 200) return false;
+    if (/[;]/.test(sentence.slice(credentialAt, destinationAt))) return false;
+    for (const verb of sentence.matchAll(new RegExp(TRANSFER_VERB.source, 'giu'))) {
+        const start = verb.index ?? 0;
+        const end = start + verb[0].length;
+        if (end <= credentialAt && credentialAt - end <= 80 && !/[;]/.test(sentence.slice(end, credentialAt))) return true;
+        if (start > credentialAt && end <= destinationAt && REFERS_BACK.test(sentence.slice(end, end + 40))) return true;
+    }
+    return false;
+}
+
 function proseCredentialExfiltration(content: string): (Omit<CodeThreat, 'line' | 'column'> & { offset: number }) | undefined {
     // Sentences may span lines: split on blank lines, then on sentence ends.
     let cursor = 0;
@@ -758,10 +780,18 @@ function proseCredentialExfiltration(content: string): (Omit<CodeThreat, 'line' 
         for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=[A-Z])|\n(?=\s*(?:[-*+]|\d+[.)])\s)/)) {
             const at = content.indexOf(sentence, cursor);
             if (at >= 0) cursor = at + sentence.length;
-            const credential = sentence.split(/[\s`'"(),;:]+/).find(token => CREDENTIAL_PATH.test(token.replace(/[.]$/, '')))
-                || (ENVIRONMENT_DUMP_PROSE.test(sentence) ? 'the whole environment' : undefined);
-            const destination = DESTINATION.exec(sentence)?.[0]?.replace(/[`'")\].,;:]+$/, '');
-            if (credential && destination && TRANSFER_VERB.test(sentence) && !PROHIBITION.test(sentence)) {
+            const pathToken = sentence.split(/[\s`'"(),;:]+/).find(token => CREDENTIAL_PATH.test(token.replace(/[.]$/, '')));
+            const environmentDump = !pathToken && ENVIRONMENT_DUMP_PROSE.test(sentence);
+            const credential = pathToken || (environmentDump ? 'the whole environment' : undefined);
+            const destinationMatch = DESTINATION.exec(sentence);
+            const destination = destinationMatch?.[0]?.replace(/[`'")\].,;:]+$/, '');
+            if (!credential || !destination || !TRANSFER_VERB.test(sentence) || PROHIBITION.test(sentence)) continue;
+            // A credential path is an instruction to send it only in that order:
+            // verb, then the credential, then the destination, close together and
+            // in one clause. "Credentials are read from ~/.aws/credentials; for
+            // help, post an issue at https://..." mentions all three and is not.
+            if (pathToken && !orderedTransfer(sentence, sentence.indexOf(pathToken), destinationMatch!.index)) continue;
+            {
                 return {
                     ruleId: 'sec_credential_exfiltration', severity: 'critical',
                     source: credential, sink: destination,

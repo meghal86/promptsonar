@@ -5,6 +5,8 @@ import { evaluatePrompt, findingConfidence, scanContentForSecrets } from '../rul
 import { inferWorkflowForFinding } from '../workflow';
 import { parseFile } from '../parser';
 import { loadCodeCapabilityGrammars } from './codeCapabilities';
+import { CODE_THREAT_REMEDIATION, CODE_THREAT_RISK, scanCodeForThreats } from './codeThreats';
+import { QUOTED_EXAMPLE_NOTE } from '../rules/quotedExample';
 import { inferArtifactKind, inferExecutionIntent } from '../artifacts';
 import {
     analyzeRepositoryArtifactsFromFiles,
@@ -408,6 +410,30 @@ async function scanAnalyzedFilesForRepository(rootPath: string, analyzedFiles: A
                 waived: false,
                 artifactKind,
                 executionIntent,
+            });
+        }
+
+        // Script and instruction threats (download-and-execute, credential
+        // exfiltration, droppers), as scan, repo and the Action report them.
+        const contentLines = content.split(/\r?\n/);
+        for (const threat of scanCodeForThreats(file.path, content)) {
+            findings.push({
+                rule_id: threat.ruleId,
+                category: 'security',
+                severity: threat.severity,
+                line: threat.line,
+                column: threat.column,
+                message: threat.message,
+                fix: CODE_THREAT_REMEDIATION[threat.ruleId],
+                recommendation: CODE_THREAT_REMEDIATION[threat.ruleId],
+                evidence: truncateEvidence(contentLines[threat.line - 1] || threat.message),
+                confidence: findingConfidence(threat.ruleId),
+                why: `${threat.source} reaches ${threat.sink}.`,
+                risk: CODE_THREAT_RISK[threat.ruleId],
+                waived: false,
+                artifactKind,
+                executionIntent,
+                ...(threat.quotedExample ? { severity_note: QUOTED_EXAMPLE_NOTE } : {}),
             });
         }
 

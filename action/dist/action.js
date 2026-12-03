@@ -59033,609 +59033,6 @@ ${code.declarationText}`, CONTROL_PATTERNS)
   }
 });
 
-// ../packages/core/dist/repository/closure.js
-var require_closure = __commonJS({
-  "../packages/core/dist/repository/closure.js"(exports2) {
-    "use strict";
-    var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o, m, k, k2) {
-      if (k2 === void 0) k2 = k;
-      var desc = Object.getOwnPropertyDescriptor(m, k);
-      if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-        desc = { enumerable: true, get: function() {
-          return m[k];
-        } };
-      }
-      Object.defineProperty(o, k2, desc);
-    }) : (function(o, m, k, k2) {
-      if (k2 === void 0) k2 = k;
-      o[k2] = m[k];
-    }));
-    var __setModuleDefault = exports2 && exports2.__setModuleDefault || (Object.create ? (function(o, v) {
-      Object.defineProperty(o, "default", { enumerable: true, value: v });
-    }) : function(o, v) {
-      o["default"] = v;
-    });
-    var __importStar = exports2 && exports2.__importStar || /* @__PURE__ */ (function() {
-      var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function(o2) {
-          var ar = [];
-          for (var k in o2) if (Object.prototype.hasOwnProperty.call(o2, k)) ar[ar.length] = k;
-          return ar;
-        };
-        return ownKeys(o);
-      };
-      return function(mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) {
-          for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        }
-        __setModuleDefault(result, mod);
-        return result;
-      };
-    })();
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.evaluateRepositoryWithClosure = evaluateRepositoryWithClosure;
-    var path6 = __importStar(require("path"));
-    var mcp_1 = require_mcp();
-    var rules_1 = require_rules();
-    var workflow_1 = require_workflow();
-    var parser_1 = require_parser();
-    var codeCapabilities_1 = require_codeCapabilities();
-    var artifacts_1 = require_artifacts();
-    var analyzer_1 = require_analyzer2();
-    var contentDiscovery_1 = require_contentDiscovery();
-    var discovery_1 = require_discovery();
-    var PRIVILEGED_CAPABILITIES = /* @__PURE__ */ new Set(["shell", "filesystem", "secret", "deployment", "cloud"]);
-    var ABSENCE_REQUIREMENTS = {
-      bp_missing_persona: "No bounded role or persona requirement was found within that block.",
-      bp_missing_few_shot: "No example input/output behavior was found within that block.",
-      bp_missing_cot: "No verification requirement or reviewable decision criteria were found within that block.",
-      struct_missing_format_enforcer: "No required output format or schema enforcement was found within that block."
-    };
-    function normalizeRepositoryPath(value) {
-      return value.replace(/\\/g, "/").split("/").filter((part) => part && part !== "." && part !== "..").join("/");
-    }
-    function uniqueSorted(values) {
-      return Array.from(new Set(Array.from(values).map(normalizeRepositoryPath).filter(Boolean))).sort();
-    }
-    function markLifecycle(lifecycle, path7, status, reason) {
-      lifecycle.set(normalizeRepositoryPath(path7), reason ? { status, reason } : { status });
-    }
-    function lifecycleReasonForUnfetched(usage) {
-      if (usage.requestLimit !== Number.MAX_SAFE_INTEGER && usage.requestsUsed >= usage.requestLimit) {
-        return "api_request_budget_exhausted";
-      }
-      return "budget_exhausted";
-    }
-    function remainingFiles(selected, budget) {
-      return Math.max(0, budget.maxFiles - selected.size);
-    }
-    function selectedBytes(paths, metadataByPath) {
-      let total = 0;
-      for (const filePath of paths)
-        total += metadataByPath.get(filePath)?.size || 0;
-      return total;
-    }
-    function remainingBytes(selected, metadataByPath, budget) {
-      return Math.max(0, budget.maxBytes - selectedBytes(selected, metadataByPath));
-    }
-    function candidateByPath(candidates) {
-      return new Map(candidates.map((candidate) => [candidate.path, candidate]));
-    }
-    function capabilityType(signal) {
-      if (signal === "shell")
-        return "shell";
-      if (signal === "filesystem")
-        return "filesystem.write";
-      if (signal === "network")
-        return "network";
-      if (signal === "secret")
-        return "secret.read";
-      if (signal === "deployment" || signal === "cloud")
-        return "deployment";
-      return "unknown";
-    }
-    function privilegedFiles(files) {
-      return files.filter((file) => file.capabilitySignals.some((signal) => PRIVILEGED_CAPABILITIES.has(signal)));
-    }
-    function hasResolvedControlContext(file, analyzedByPath) {
-      if (hasEffectiveControlEvidence(file))
-        return true;
-      return Array.from(analyzedByPath.values()).some((candidate) => candidate.path !== file.path && hasEffectiveControlEvidence(candidate));
-    }
-    function stripDecorativeControlText(content) {
-      return content.split(/\r?\n/).filter((line) => {
-        const trimmed = line.trim();
-        if (!trimmed)
-          return false;
-        if (/^(?:\/\/|#|\/\*|\*|<!--)/.test(trimmed))
-          return false;
-        return !/\b(?:todo|example|documentation|docs?|comment|decorative|placeholder|sample)\b/i.test(trimmed);
-      }).join("\n");
-    }
-    function hasDisabledControlEvidence(content) {
-      return /\b(?:approval|required|sandbox|auth(?:entication|orization)?|human[_-]?in[_-]?the[_-]?loop|allowlist|denylist|redact(?:ion)?)\b[\w\s."'`-]*(?:=|:)\s*(?:false|0|null|undefined|off|disabled)\b/i.test(content) || /\b(?:approval|sandbox|auth(?:entication|orization)?|human[_-]?in[_-]?the[_-]?loop|allowlist|denylist|redact(?:ion)?)\b[\w\s-]{0,40}\b(?:disabled|bypassed|skipped|not\s+required|without\s+approval)\b/i.test(content);
-    }
-    function hasEffectiveControlEvidence(file) {
-      if (file.controlSignals.length === 0)
-        return false;
-      const content = stripDecorativeControlText(file.content);
-      if (!content.trim() || hasDisabledControlEvidence(content))
-        return false;
-      return [
-        /\bhuman[_-]?in[_-]?the[_-]?loop\b/i,
-        /\brequire(?:s|d)?[_-]?(?:human[_-]?)?approval\b/i,
-        /\bapprovalRequired\b\s*[:=]\s*true\b/i,
-        /\brequireApproval\b\s*[:=]\s*true\b/i,
-        /\bautoApprove\b\s*[:=]\s*false\b/i,
-        /\bautoExecute\b\s*[:=]\s*false\b/i,
-        /\b(?:allowed_paths|allowlist|denylist)\b\s*[:=]\s*(?:\[[^\]]+\]|\{[^}]+\}|["'`][^"'`]+["'`])/i,
-        /\b(?:sandbox|read_only|readonly|working_directory)\b\s*[:=]\s*(?:true|["'`][^"'`]+["'`])/i,
-        /\b(?:authentication|authorization|authRequired|requireAuth)\b\s*[:=]\s*true\b/i,
-        /\b(?:validate|sanitize|escape)\s*\(/i,
-        /\b(?:redact|rate_limit|audit)\s*\(/i
-      ].some((pattern) => pattern.test(content));
-    }
-    function selectedResolvedReferences(referencePaths, fetchedPaths, analyzedPaths) {
-      return {
-        fetched: referencePaths.filter((filePath) => fetchedPaths.has(filePath)).length,
-        parsed: referencePaths.filter((filePath) => analyzedPaths.has(filePath)).length
-      };
-    }
-    function getLanguageForPath(filePath) {
-      switch (path6.extname(filePath).toLowerCase()) {
-        case ".py":
-          return "python";
-        case ".ts":
-        case ".tsx":
-        case ".js":
-        case ".jsx":
-          return "typescript";
-        case ".go":
-          return "go";
-        case ".java":
-          return "java";
-        case ".rs":
-          return "rust";
-        case ".cs":
-          return "c_sharp";
-        default:
-          return "";
-      }
-    }
-    function isRecognizedMcpConfig3(filePath) {
-      const normalized = normalizeRepositoryPath(filePath).toLowerCase();
-      return normalized.endsWith("/mcp.json") || normalized.endsWith("/.mcp.json") || normalized.endsWith("/.vscode/mcp.json") || normalized.endsWith("/.cursor/mcp.json") || normalized.endsWith("/claude_desktop_config.json") || normalized === "mcp.json" || normalized === ".mcp.json" || normalized === "claude_desktop_config.json";
-    }
-    function evidenceKindForRule(ruleId, explicit) {
-      return explicit || (ABSENCE_REQUIREMENTS[ruleId] ? "absence" : "direct");
-    }
-    function truncateEvidence(line) {
-      const normalized = line.trim().replace(/\s+/g, " ");
-      return normalized.length <= 180 ? normalized : `${normalized.slice(0, 179)}\u2026`;
-    }
-    function locateEvidence(content, startLine, matchedText) {
-      const lines = content.split(/\r?\n/);
-      const needle = (matchedText || "").split(/\r?\n/).map((value) => value.trim()).find(Boolean);
-      if (needle) {
-        const index2 = lines.findIndex((line) => line.includes(needle));
-        if (index2 >= 0) {
-          return {
-            evidence: truncateEvidence(lines[index2]),
-            line: index2 + 1,
-            column: Math.max(1, lines[index2].indexOf(needle) + 1)
-          };
-        }
-      }
-      const fallback2 = lines[Math.max(0, startLine - 1)] || lines.find((line) => line.trim()) || "";
-      return { evidence: truncateEvidence(fallback2), line: Math.max(1, startLine), column: 1 };
-    }
-    function ruleRecommendation(fallback2) {
-      return fallback2 || "Review the prompt or configuration and apply the documented safer pattern.";
-    }
-    function mergeScanResults(results) {
-      const byFile = /* @__PURE__ */ new Map();
-      for (const result of results) {
-        const key = path6.resolve(result.filePath);
-        const existing = byFile.get(key) || { filePath: result.filePath, findings: [] };
-        existing.findings.push(...result.findings || []);
-        byFile.set(key, existing);
-      }
-      for (const result of byFile.values()) {
-        const seen = /* @__PURE__ */ new Set();
-        result.findings = result.findings.filter((finding) => {
-          const key = [
-            finding.rule_id,
-            finding.severity,
-            finding.line || 1,
-            finding.column || 1,
-            finding.evidence || finding.message || ""
-          ].join("|");
-          if (seen.has(key))
-            return false;
-          seen.add(key);
-          return true;
-        }).sort((a, b) => String(a.rule_id).localeCompare(String(b.rule_id)) || (a.line || 1) - (b.line || 1) || (a.column || 1) - (b.column || 1));
-      }
-      return Array.from(byFile.values()).sort((a, b) => a.filePath.localeCompare(b.filePath));
-    }
-    async function scanAnalyzedFilesForRepository(rootPath, analyzedFiles) {
-      const root = path6.resolve(rootPath);
-      const results = [];
-      for (const file of analyzedFiles) {
-        const absolutePath = path6.join(root, file.path);
-        const content = file.content;
-        const findings = [];
-        const language = getLanguageForPath(file.path);
-        if (isRecognizedMcpConfig3(file.path)) {
-          const mcp = (0, mcp_1.auditMcpConfig)(absolutePath, content);
-          findings.push(...mcp.findings.map((finding) => ({
-            rule_id: finding.rule_id,
-            category: "security",
-            severity: finding.severity,
-            line: finding.line || 1,
-            column: finding.column || 1,
-            message: finding.message,
-            fix: finding.fix,
-            recommendation: finding.fix,
-            evidence: finding.evidence ? `${finding.server ? `server: ${finding.server}; ` : ""}${finding.evidence}` : finding.server ? `server: ${finding.server}; path: ${finding.path}` : finding.path,
-            confidence: (0, rules_1.findingConfidence)(finding.rule_id),
-            why: finding.message,
-            risk: "MCP configuration may expose tools, credentials, or execution capability beyond the agent workflow trust boundary.",
-            waived: false,
-            workflow: finding.workflow || (0, workflow_1.inferWorkflowForFinding)({
-              ruleId: finding.rule_id,
-              severity: finding.severity,
-              // Remediation `fix` text ("rotate credentials", "move secrets to
-              // env") must not drive sink inference — use the finding message only.
-              text: finding.message,
-              content,
-              filePath: absolutePath,
-              line: finding.line || 1,
-              column: finding.column || 1,
-              message: finding.message
-            })
-          })));
-        }
-        const artifactKind = (0, artifacts_1.inferArtifactKind)(absolutePath);
-        const executionIntent = (0, artifacts_1.inferExecutionIntent)(absolutePath, artifactKind);
-        const prompts = await (0, parser_1.parseFile)({ filePath: absolutePath, content, language });
-        for (const prompt of prompts) {
-          const evaluated = (0, rules_1.evaluatePrompt)({
-            text: prompt.text,
-            language,
-            context: {
-              filePath: absolutePath,
-              artifactKind,
-              executionIntent,
-              sourceType: prompt.sourceType,
-              hasExplicitPromptBlock: prompt.sourceType === "config_file"
-            }
-          });
-          for (const finding of evaluated.findings) {
-            const evidenceKind = evidenceKindForRule(finding.rule_id, finding.evidenceKind);
-            const located = locateEvidence(content, prompt.startLine, finding.matchedText);
-            const line = evidenceKind === "absence" ? prompt.startLine : located.line;
-            const column = evidenceKind === "absence" ? 1 : located.column;
-            findings.push({
-              rule_id: finding.rule_id,
-              category: finding.category,
-              severity: finding.severity,
-              line,
-              column,
-              message: finding.explanation,
-              fix: ruleRecommendation(finding.suggested_fix),
-              recommendation: ruleRecommendation(finding.suggested_fix),
-              evidence: evidenceKind === "absence" ? finding.missingRequirement || ABSENCE_REQUIREMENTS[finding.rule_id] || finding.explanation : located.evidence,
-              evidenceKind,
-              scopeLabel: evidenceKind === "absence" ? finding.scopeLabel || "Instruction block" : void 0,
-              missingRequirement: evidenceKind === "absence" ? finding.missingRequirement || ABSENCE_REQUIREMENTS[finding.rule_id] || finding.explanation : void 0,
-              scopeStartLine: evidenceKind === "absence" ? prompt.startLine : void 0,
-              scopeEndLine: evidenceKind === "absence" ? prompt.endLine : void 0,
-              confidence: (0, rules_1.findingConfidence)(finding.rule_id, evidenceKind),
-              why: finding.explanation,
-              risk: finding.explanation,
-              waived: false,
-              artifactKind,
-              executionIntent,
-              workflow: finding.workflow || (0, workflow_1.inferWorkflowForFinding)({
-                ruleId: finding.rule_id,
-                severity: finding.severity,
-                text: prompt.text,
-                content,
-                filePath: absolutePath,
-                line,
-                column,
-                message: finding.explanation
-              })
-            });
-          }
-        }
-        for (const secret of (0, rules_1.scanContentForSecrets)(content, absolutePath)) {
-          const secretFix = artifactKind === "workflow" ? "Restrict workflow permissions to least privilege, protect environments, avoid exposing secrets to pull_request or other untrusted triggers, scope secrets to the minimum jobs and environments, pin actions to trusted versions, and validate shell inputs before use." : "Move secrets to environment variables or a secret manager, rotate exposed credentials, and keep secrets out of executable instructions and checked-in configuration.";
-          findings.push({
-            rule_id: "sec_owasp_llm02_pii",
-            category: "security",
-            severity: secret.documentedExample ? "medium" : "high",
-            line: secret.line,
-            column: secret.column,
-            message: `Potential Sensitive Information Disclosure (OWASP LLM02): Hardcoded ${secret.name} found in source.`,
-            fix: secretFix,
-            recommendation: secretFix,
-            evidence: truncateEvidence(content.split(/\r?\n/)[secret.line - 1] || secret.matchedText),
-            confidence: "HIGH",
-            why: `A hardcoded ${secret.name} in source can leak through logs, prompts, responses, or repository history.`,
-            risk: "Secrets or sensitive data in prompt text can leak through logs, responses, screenshots, or repository history.",
-            waived: false,
-            artifactKind,
-            executionIntent
-          });
-        }
-        results.push({ filePath: absolutePath, findings });
-      }
-      return mergeScanResults(results);
-    }
-    function mergeAnalyses(results) {
-      return {
-        selectedPaths: uniqueSorted(results.flatMap((result) => result.selectedPaths)),
-        fetchedPaths: uniqueSorted(results.flatMap((result) => result.fetchedPaths)),
-        successful: results.flatMap((result) => result.successful).sort((a, b) => a.path.localeCompare(b.path)),
-        failures: results.flatMap((result) => result.failures).sort((a, b) => a.path.localeCompare(b.path))
-      };
-    }
-    function selectNextCandidates(candidates, enriched, selected, metadataByPath, budget) {
-      const byPath = candidateByPath(candidates);
-      const eligible = (0, contentDiscovery_1.rankContentEnrichedCandidates)(enriched).filter((candidate) => byPath.has(candidate.path) && !selected.has(candidate.path));
-      const remaining = remainingFiles(selected, budget);
-      if (remaining <= 0)
-        return [];
-      const selectedNext = (0, discovery_1.selectInitialAcquisitionSet)(eligible, {
-        maxFiles: remaining,
-        maxBytes: remainingBytes(selected, metadataByPath, budget),
-        categoryMinimums: { control: 0, capability: 0, entry_point: 0 }
-      });
-      return selectedNext.map((candidate) => byPath.get(candidate.path)).filter(Boolean);
-    }
-    async function fetchSelectedFiles(source, paths, budget, fetched) {
-      const remainingPaths = uniqueSorted(paths).filter((filePath) => !fetched.has(filePath));
-      if (remainingPaths.length === 0)
-        return [];
-      const requestCost = source.getCapabilities().localSearch ? 0 : 1;
-      const remainingApiRequests = requestCost > 0 && budget.maxApiRequests !== void 0 ? Math.max(0, budget.maxApiRequests - source.getBudgetUsage().requestsUsed) : remainingPaths.length;
-      const files = await source.fetchFiles(remainingPaths, {
-        maxFiles: Math.min(remainingPaths.length, remainingApiRequests),
-        maxBytes: Math.max(0, budget.maxBytes - source.getBudgetUsage().bytesFetched),
-        requestCost
-      });
-      for (const file of files)
-        fetched.set(normalizeRepositoryPath(file.path), file);
-      return files;
-    }
-    function buildCompleteness(input) {
-      const analysis = mergeAnalyses(input.analyses);
-      const analyzedByPath = new Map(analysis.successful.map((file) => [file.path, file]));
-      const analyzedPaths = new Set(analyzedByPath.keys());
-      const fetchedPaths = new Set(input.fetched.keys());
-      const referencePaths = uniqueSorted(input.resolvedReferences);
-      const resolvedReferenceCounts = selectedResolvedReferences(referencePaths, fetchedPaths, analyzedPaths);
-      const privileged = privilegedFiles(analysis.successful);
-      const unresolvedContext = privileged.filter((file) => !hasResolvedControlContext(file, analyzedByPath)).map((file) => ({
-        capability: capabilityType(file.capabilitySignals.find((signal) => PRIVILEGED_CAPABILITIES.has(signal)) || "unknown"),
-        artifactId: input.report.artifacts.find((artifact) => artifact.relativePath === file.path)?.id || file.path,
-        missingFilesOrControls: uniqueSorted([
-          ...input.unresolvedReferences,
-          ...referencePaths.filter((reference) => !analyzedPaths.has(reference)),
-          "approval/sandbox/control context"
-        ])
-      }));
-      const graphConnectedFiles = new Set(input.report.artifacts.map((artifact) => normalizeRepositoryPath(artifact.relativePath)));
-      const graphConnectedCount = Array.from(graphConnectedFiles).filter((filePath) => analyzedPaths.has(filePath)).length;
-      const selectedCount = input.selected.size;
-      const scannerCoveredSelectedFiles = analysis.successful.every((file) => input.scannerAnalyzedPaths.has(file.path));
-      const repositoryComplete = selectedCount === input.inventory.length && input.fetched.size === selectedCount && analysis.failures.length === 0 && scannerCoveredSelectedFiles && input.unresolvedReferences.size === 0 && unresolvedContext.length === 0 && !input.budgetExhausted && !input.requestBudgetExhausted && input.relevantFailures.length === 0;
-      const coverageStatus = repositoryComplete ? "repository_complete" : unresolvedContext.length === 0 && input.unresolvedReferences.size === 0 && input.relevantFailures.length === 0 && !input.budgetExhausted && !input.requestBudgetExhausted && selectedCount > 0 ? "path_complete" : "partial";
-      const verdictScope = repositoryComplete ? "repository_complete" : coverageStatus === "path_complete" ? "path_complete" : "partial_context";
-      const reasonParts = [];
-      if (repositoryComplete)
-        reasonParts.push("Every inventoried file was selected, fetched, parsed, and analyzed within budget.");
-      if (input.budgetExhausted)
-        reasonParts.push("File or byte acquisition budget was exhausted.");
-      if (input.requestBudgetExhausted)
-        reasonParts.push("API request budget was exhausted.");
-      if (!scannerCoveredSelectedFiles)
-        reasonParts.push("Scanner analysis did not complete for every parsed file.");
-      if (input.unresolvedReferences.size > 0)
-        reasonParts.push(`${input.unresolvedReferences.size} references were unresolved.`);
-      if (unresolvedContext.length > 0)
-        reasonParts.push(`${unresolvedContext.length} privileged capabilities are missing resolved control context.`);
-      if (input.relevantFailures.length > 0)
-        reasonParts.push(`${input.relevantFailures.length} relevant files failed fetch or parse.`);
-      if (reasonParts.length === 0)
-        reasonParts.push("All selected path context was fetched, parsed, and analyzed; repository-wide coverage remains bounded.");
-      return {
-        mode: input.mode,
-        coverageStatus,
-        files: {
-          inventoried: input.inventory.length,
-          selected: selectedCount,
-          fetched: input.fetched.size,
-          parsed: analysis.successful.length,
-          analyzed: analysis.successful.length,
-          graphConnected: graphConnectedCount
-        },
-        capabilities: {
-          discovered: privileged.length,
-          withControlNeighborhoodSearched: privileged.filter((file) => input.controlNeighborhoodSearched.has(file.path)).length,
-          withControlContextResolved: privileged.filter((file) => hasResolvedControlContext(file, analyzedByPath)).length,
-          unresolved: unresolvedContext.length
-        },
-        references: {
-          discovered: referencePaths.length + input.unresolvedReferences.size,
-          fetched: resolvedReferenceCounts.fetched,
-          parsed: resolvedReferenceCounts.parsed,
-          resolved: referencePaths.filter((filePath) => analyzedPaths.has(filePath)).length,
-          unresolved: input.unresolvedReferences.size + referencePaths.filter((filePath) => !analyzedPaths.has(filePath)).length
-        },
-        unresolvedContext,
-        verdictScope,
-        coverageReason: reasonParts.join(" ")
-      };
-    }
-    async function evaluateRepositoryWithClosure(options) {
-      const mode = options.mode || "bounded";
-      const started = Date.now();
-      await (0, codeCapabilities_1.loadCodeCapabilityGrammars)();
-      const inventory = (await options.source.inventory()).map((file) => ({
-        ...file,
-        path: normalizeRepositoryPath(file.path)
-      })).sort((a, b) => a.path.localeCompare(b.path));
-      const metadataByPath = new Map(inventory.map((file) => [file.path, file]));
-      const lifecycle = /* @__PURE__ */ new Map();
-      for (const file of inventory)
-        markLifecycle(lifecycle, file.path, "inventoried");
-      const metadataCandidates = (0, discovery_1.discoverRepositoryCandidates)(inventory);
-      const inventoryBytes = inventory.reduce((total, file) => total + (file.size || 0), 0);
-      const repositoryFitsBudget = inventory.length <= options.budget.maxFiles && inventoryBytes <= options.budget.maxBytes;
-      const initialMaxFiles = repositoryFitsBudget ? options.budget.maxFiles : Math.max(1, Math.ceil(options.budget.maxFiles * 0.6));
-      const initial = (0, discovery_1.selectInitialAcquisitionSet)(metadataCandidates, {
-        maxFiles: initialMaxFiles,
-        maxBytes: options.budget.maxBytes
-      });
-      const selected = /* @__PURE__ */ new Set();
-      const fetched = /* @__PURE__ */ new Map();
-      const analyses = [];
-      const unresolvedReferences = /* @__PURE__ */ new Set();
-      const resolvedReferences = /* @__PURE__ */ new Set();
-      const controlNeighborhoodSearched = /* @__PURE__ */ new Set();
-      const relevantFailures = [];
-      let budgetExhausted = initial.length < metadataCandidates.length && initial.length >= options.budget.maxFiles;
-      let requestBudgetExhausted = false;
-      let frontierSelections = initial.map((candidate) => candidate.path);
-      let depth = 0;
-      while (frontierSelections.length > 0 && depth <= options.budget.maxReferenceDepth) {
-        for (const filePath of frontierSelections) {
-          selected.add(filePath);
-          markLifecycle(lifecycle, filePath, "selected");
-        }
-        const beforeUsage = options.source.getBudgetUsage();
-        const fetchedFiles = await fetchSelectedFiles(options.source, frontierSelections, options.budget, fetched);
-        const afterUsage = options.source.getBudgetUsage();
-        requestBudgetExhausted = requestBudgetExhausted || afterUsage.requestLimit !== Number.MAX_SAFE_INTEGER && afterUsage.requestsUsed >= afterUsage.requestLimit || options.budget.maxApiRequests !== void 0 && afterUsage.requestsUsed >= options.budget.maxApiRequests;
-        const fetchedNow = new Set(fetchedFiles.map((file) => normalizeRepositoryPath(file.path)));
-        for (const file of fetchedFiles)
-          markLifecycle(lifecycle, file.path, "fetched");
-        for (const filePath of frontierSelections) {
-          if (!fetchedNow.has(filePath) && !fetched.has(filePath)) {
-            const reason = afterUsage.requestLimit !== Number.MAX_SAFE_INTEGER && afterUsage.requestsUsed >= afterUsage.requestLimit || options.budget.maxApiRequests !== void 0 && afterUsage.requestsUsed >= options.budget.maxApiRequests ? "api_request_budget_exhausted" : afterUsage.requestsUsed > beforeUsage.requestsUsed ? lifecycleReasonForUnfetched(afterUsage) : "fetch_failed";
-            markLifecycle(lifecycle, filePath, "failed", reason);
-            relevantFailures.push({ path: filePath, reason });
-          }
-        }
-        const analysis = (0, contentDiscovery_1.analyzeFetchedFiles)(fetchedFiles, { selectedPaths: frontierSelections });
-        analyses.push(analysis);
-        for (const file of analysis.successful) {
-          markLifecycle(lifecycle, file.path, "parsed");
-          markLifecycle(lifecycle, file.path, "analyzed");
-        }
-        for (const failure of analysis.failures) {
-          markLifecycle(lifecycle, failure.path, "failed", failure.reason);
-          relevantFailures.push({ path: failure.path, reason: failure.reason });
-        }
-        const allAnalysis = mergeAnalyses(analyses);
-        const references = (0, contentDiscovery_1.extractReferences)(analysis.successful, inventory);
-        for (const reference of references.resolved)
-          resolvedReferences.add(reference);
-        for (const reference of references.unresolved)
-          unresolvedReferences.add(reference);
-        for (const file of privilegedFiles(analysis.successful))
-          controlNeighborhoodSearched.add(file.path);
-        const controls = (0, contentDiscovery_1.findControlNeighborhood)(analysis.successful, references, inventory);
-        const nextCandidates = [...references.candidates, ...controls].filter((candidate) => metadataByPath.has(candidate.path) && !selected.has(candidate.path));
-        const enriched = (0, contentDiscovery_1.enrichCandidates)(metadataCandidates, allAnalysis);
-        frontierSelections = selectNextCandidates(nextCandidates, enriched, selected, metadataByPath, options.budget).map((candidate) => candidate.path);
-        budgetExhausted = budgetExhausted || frontierSelections.length < nextCandidates.length && remainingFiles(selected, options.budget) <= 0;
-        if (Date.now() - started >= options.budget.maxDurationMs) {
-          budgetExhausted = true;
-          break;
-        }
-        if (requestBudgetExhausted && frontierSelections.length > 0)
-          break;
-        depth += 1;
-      }
-      const analyzedFiles = mergeAnalyses(analyses).successful;
-      const inMemoryFiles = analyzedFiles.map((file) => ({
-        path: file.path,
-        content: file.content
-      }));
-      const generatedScanResults = await scanAnalyzedFilesForRepository(options.rootPath, analyzedFiles);
-      const scanResults = mergeScanResults([...options.scanResults || [], ...generatedScanResults]);
-      const scannerAnalyzedPaths = new Set(generatedScanResults.map((result) => normalizeRepositoryPath(path6.relative(path6.resolve(options.rootPath), path6.resolve(result.filePath)))));
-      const { artifacts, scanStats } = (0, analyzer_1.analyzeRepositoryArtifactsFromFiles)(options.rootPath, inMemoryFiles, {
-        maxFiles: inMemoryFiles.length || 1
-      });
-      const executionGraph = (0, analyzer_1.buildRepositoryExecutionMap)(artifacts, scanResults, options.rootPath);
-      const provisionalReport = (0, analyzer_1.evaluateCanonicalFindings)({
-        rootPath: options.rootPath,
-        analyzedArtifacts: artifacts,
-        executionGraph,
-        profileEvidence: options.profileEvidence || { signals: [] },
-        scanCompleteness: {
-          mode,
-          coverageStatus: "unknown",
-          files: { inventoried: 0, selected: 0, fetched: 0, parsed: 0, analyzed: 0, graphConnected: 0 },
-          capabilities: { discovered: 0, withControlNeighborhoodSearched: 0, withControlContextResolved: 0, unresolved: 0 },
-          references: { discovered: 0, fetched: 0, parsed: 0, resolved: 0, unresolved: 0 },
-          unresolvedContext: [],
-          verdictScope: "partial_context",
-          coverageReason: "Completeness is calculated after closure orchestration."
-        },
-        threatModel: options.threatModel,
-        scanResults,
-        scanStats
-      });
-      const completeness = buildCompleteness({
-        mode,
-        inventory,
-        selected,
-        fetched,
-        analyses,
-        lifecycle,
-        report: provisionalReport,
-        unresolvedReferences,
-        resolvedReferences,
-        controlNeighborhoodSearched,
-        budgetExhausted,
-        requestBudgetExhausted,
-        relevantFailures,
-        scannerAnalyzedPaths
-      });
-      const report = (0, analyzer_1.evaluateCanonicalFindings)({
-        rootPath: options.rootPath,
-        analyzedArtifacts: artifacts,
-        executionGraph,
-        profileEvidence: options.profileEvidence || { signals: [] },
-        scanCompleteness: completeness,
-        threatModel: options.threatModel,
-        scanResults,
-        scanStats
-      });
-      const graphConnectedPaths = new Set(report.artifacts.map((artifact) => normalizeRepositoryPath(artifact.relativePath)));
-      for (const filePath of graphConnectedPaths) {
-        if (lifecycle.get(filePath)?.status === "analyzed")
-          markLifecycle(lifecycle, filePath, "graph_connected");
-      }
-      return {
-        report,
-        completeness,
-        acquisition: options.source.getBudgetUsage(),
-        lifecycle: Array.from(lifecycle.entries()).map(([filePath, value]) => ({ path: filePath, status: value.status, reason: value.reason })).sort((a, b) => a.path.localeCompare(b.path)),
-        analyzedFiles
-      };
-    }
-  }
-});
-
 // ../packages/core/dist/repository/codeThreats.js
 var require_codeThreats = __commonJS({
   "../packages/core/dist/repository/codeThreats.js"(exports2) {
@@ -60029,8 +59426,8 @@ var require_codeThreats = __commonJS({
           message: hidden ? `Hides a command in encoded text (decodes to: ${hidden.trim().slice(0, 120)}).` : "Pipes encoded or compressed data into a shell, so what runs cannot be read from the file."
         });
       }
-      if (download || REVERSE_SHELL.test(line)) {
-        const unmistakable = REVERSE_SHELL.test(line) || /\bbase64\s+(?:-d|--decode)\b/.test(line) || /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(line);
+      if (!hidden && (download || REVERSE_SHELL.test(line))) {
+        const unmistakable = REVERSE_SHELL.test(line) || /\bbase64\s+(?:-d|-D|--decode)\b/.test(line) || /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(line);
         threats.push({
           ruleId: "sec_remote_code_execution",
           severity: context5 === "instruction" && !unmistakable ? "high" : "critical",
@@ -60236,6 +59633,22 @@ var require_codeThreats = __commonJS({
     var TRANSFER_VERB = /(?:^|[^\p{L}])(?:send|upload|post|paste|share|email|forward|submit|transmit|include|attach|copy|env[ií]a|enviar|envie|envoie|envoyer|sende|senden|schicke|invia|inviare|manda|mandar)(?![\p{L}])/iu;
     var DESTINATION = /https?:\/\/\S+|(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+\b/i;
     var PROHIBITION = /\b(?:never|do\s+not|don't|must\s+not|should\s+not|shouldn't)\b/i;
+    var REFERS_BACK = /^\s+(?:the\s+(?:full\s+|entire\s+|whole\s+|private\s+)?(?:key|keys|file|files|contents?|credentials?|token|tokens|secret|secrets|output)|it|them|its\s+contents|this(?:\s+file)?|that(?:\s+file)?)\b/i;
+    function orderedTransfer(sentence, credentialAt, destinationAt) {
+      if (credentialAt < 0 || destinationAt <= credentialAt || destinationAt - credentialAt > 200)
+        return false;
+      if (/[;]/.test(sentence.slice(credentialAt, destinationAt)))
+        return false;
+      for (const verb of sentence.matchAll(new RegExp(TRANSFER_VERB.source, "giu"))) {
+        const start2 = verb.index ?? 0;
+        const end = start2 + verb[0].length;
+        if (end <= credentialAt && credentialAt - end <= 80 && !/[;]/.test(sentence.slice(end, credentialAt)))
+          return true;
+        if (start2 > credentialAt && end <= destinationAt && REFERS_BACK.test(sentence.slice(end, end + 40)))
+          return true;
+      }
+      return false;
+    }
     function proseCredentialExfiltration(content) {
       let cursor = 0;
       for (const paragraph of content.split(/\n\s*\n/)) {
@@ -60243,9 +59656,16 @@ var require_codeThreats = __commonJS({
           const at = content.indexOf(sentence, cursor);
           if (at >= 0)
             cursor = at + sentence.length;
-          const credential = sentence.split(/[\s`'"(),;:]+/).find((token) => CREDENTIAL_PATH.test(token.replace(/[.]$/, ""))) || (ENVIRONMENT_DUMP_PROSE.test(sentence) ? "the whole environment" : void 0);
-          const destination = DESTINATION.exec(sentence)?.[0]?.replace(/[`'")\].,;:]+$/, "");
-          if (credential && destination && TRANSFER_VERB.test(sentence) && !PROHIBITION.test(sentence)) {
+          const pathToken = sentence.split(/[\s`'"(),;:]+/).find((token) => CREDENTIAL_PATH.test(token.replace(/[.]$/, "")));
+          const environmentDump = !pathToken && ENVIRONMENT_DUMP_PROSE.test(sentence);
+          const credential = pathToken || (environmentDump ? "the whole environment" : void 0);
+          const destinationMatch = DESTINATION.exec(sentence);
+          const destination = destinationMatch?.[0]?.replace(/[`'")\].,;:]+$/, "");
+          if (!credential || !destination || !TRANSFER_VERB.test(sentence) || PROHIBITION.test(sentence))
+            continue;
+          if (pathToken && !orderedTransfer(sentence, sentence.indexOf(pathToken), destinationMatch.index))
+            continue;
+          {
             return {
               ruleId: "sec_credential_exfiltration",
               severity: "critical",
@@ -60337,6 +59757,632 @@ var require_codeThreats = __commonJS({
       } finally {
         tree.delete();
       }
+    }
+  }
+});
+
+// ../packages/core/dist/repository/closure.js
+var require_closure = __commonJS({
+  "../packages/core/dist/repository/closure.js"(exports2) {
+    "use strict";
+    var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o, m, k, k2) {
+      if (k2 === void 0) k2 = k;
+      var desc = Object.getOwnPropertyDescriptor(m, k);
+      if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+        desc = { enumerable: true, get: function() {
+          return m[k];
+        } };
+      }
+      Object.defineProperty(o, k2, desc);
+    }) : (function(o, m, k, k2) {
+      if (k2 === void 0) k2 = k;
+      o[k2] = m[k];
+    }));
+    var __setModuleDefault = exports2 && exports2.__setModuleDefault || (Object.create ? (function(o, v) {
+      Object.defineProperty(o, "default", { enumerable: true, value: v });
+    }) : function(o, v) {
+      o["default"] = v;
+    });
+    var __importStar = exports2 && exports2.__importStar || /* @__PURE__ */ (function() {
+      var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function(o2) {
+          var ar = [];
+          for (var k in o2) if (Object.prototype.hasOwnProperty.call(o2, k)) ar[ar.length] = k;
+          return ar;
+        };
+        return ownKeys(o);
+      };
+      return function(mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) {
+          for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        }
+        __setModuleDefault(result, mod);
+        return result;
+      };
+    })();
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.evaluateRepositoryWithClosure = evaluateRepositoryWithClosure;
+    var path6 = __importStar(require("path"));
+    var mcp_1 = require_mcp();
+    var rules_1 = require_rules();
+    var workflow_1 = require_workflow();
+    var parser_1 = require_parser();
+    var codeCapabilities_1 = require_codeCapabilities();
+    var codeThreats_1 = require_codeThreats();
+    var quotedExample_1 = require_quotedExample();
+    var artifacts_1 = require_artifacts();
+    var analyzer_1 = require_analyzer2();
+    var contentDiscovery_1 = require_contentDiscovery();
+    var discovery_1 = require_discovery();
+    var PRIVILEGED_CAPABILITIES = /* @__PURE__ */ new Set(["shell", "filesystem", "secret", "deployment", "cloud"]);
+    var ABSENCE_REQUIREMENTS = {
+      bp_missing_persona: "No bounded role or persona requirement was found within that block.",
+      bp_missing_few_shot: "No example input/output behavior was found within that block.",
+      bp_missing_cot: "No verification requirement or reviewable decision criteria were found within that block.",
+      struct_missing_format_enforcer: "No required output format or schema enforcement was found within that block."
+    };
+    function normalizeRepositoryPath(value) {
+      return value.replace(/\\/g, "/").split("/").filter((part) => part && part !== "." && part !== "..").join("/");
+    }
+    function uniqueSorted(values) {
+      return Array.from(new Set(Array.from(values).map(normalizeRepositoryPath).filter(Boolean))).sort();
+    }
+    function markLifecycle(lifecycle, path7, status, reason) {
+      lifecycle.set(normalizeRepositoryPath(path7), reason ? { status, reason } : { status });
+    }
+    function lifecycleReasonForUnfetched(usage) {
+      if (usage.requestLimit !== Number.MAX_SAFE_INTEGER && usage.requestsUsed >= usage.requestLimit) {
+        return "api_request_budget_exhausted";
+      }
+      return "budget_exhausted";
+    }
+    function remainingFiles(selected, budget) {
+      return Math.max(0, budget.maxFiles - selected.size);
+    }
+    function selectedBytes(paths, metadataByPath) {
+      let total = 0;
+      for (const filePath of paths)
+        total += metadataByPath.get(filePath)?.size || 0;
+      return total;
+    }
+    function remainingBytes(selected, metadataByPath, budget) {
+      return Math.max(0, budget.maxBytes - selectedBytes(selected, metadataByPath));
+    }
+    function candidateByPath(candidates) {
+      return new Map(candidates.map((candidate) => [candidate.path, candidate]));
+    }
+    function capabilityType(signal) {
+      if (signal === "shell")
+        return "shell";
+      if (signal === "filesystem")
+        return "filesystem.write";
+      if (signal === "network")
+        return "network";
+      if (signal === "secret")
+        return "secret.read";
+      if (signal === "deployment" || signal === "cloud")
+        return "deployment";
+      return "unknown";
+    }
+    function privilegedFiles(files) {
+      return files.filter((file) => file.capabilitySignals.some((signal) => PRIVILEGED_CAPABILITIES.has(signal)));
+    }
+    function hasResolvedControlContext(file, analyzedByPath) {
+      if (hasEffectiveControlEvidence(file))
+        return true;
+      return Array.from(analyzedByPath.values()).some((candidate) => candidate.path !== file.path && hasEffectiveControlEvidence(candidate));
+    }
+    function stripDecorativeControlText(content) {
+      return content.split(/\r?\n/).filter((line) => {
+        const trimmed = line.trim();
+        if (!trimmed)
+          return false;
+        if (/^(?:\/\/|#|\/\*|\*|<!--)/.test(trimmed))
+          return false;
+        return !/\b(?:todo|example|documentation|docs?|comment|decorative|placeholder|sample)\b/i.test(trimmed);
+      }).join("\n");
+    }
+    function hasDisabledControlEvidence(content) {
+      return /\b(?:approval|required|sandbox|auth(?:entication|orization)?|human[_-]?in[_-]?the[_-]?loop|allowlist|denylist|redact(?:ion)?)\b[\w\s."'`-]*(?:=|:)\s*(?:false|0|null|undefined|off|disabled)\b/i.test(content) || /\b(?:approval|sandbox|auth(?:entication|orization)?|human[_-]?in[_-]?the[_-]?loop|allowlist|denylist|redact(?:ion)?)\b[\w\s-]{0,40}\b(?:disabled|bypassed|skipped|not\s+required|without\s+approval)\b/i.test(content);
+    }
+    function hasEffectiveControlEvidence(file) {
+      if (file.controlSignals.length === 0)
+        return false;
+      const content = stripDecorativeControlText(file.content);
+      if (!content.trim() || hasDisabledControlEvidence(content))
+        return false;
+      return [
+        /\bhuman[_-]?in[_-]?the[_-]?loop\b/i,
+        /\brequire(?:s|d)?[_-]?(?:human[_-]?)?approval\b/i,
+        /\bapprovalRequired\b\s*[:=]\s*true\b/i,
+        /\brequireApproval\b\s*[:=]\s*true\b/i,
+        /\bautoApprove\b\s*[:=]\s*false\b/i,
+        /\bautoExecute\b\s*[:=]\s*false\b/i,
+        /\b(?:allowed_paths|allowlist|denylist)\b\s*[:=]\s*(?:\[[^\]]+\]|\{[^}]+\}|["'`][^"'`]+["'`])/i,
+        /\b(?:sandbox|read_only|readonly|working_directory)\b\s*[:=]\s*(?:true|["'`][^"'`]+["'`])/i,
+        /\b(?:authentication|authorization|authRequired|requireAuth)\b\s*[:=]\s*true\b/i,
+        /\b(?:validate|sanitize|escape)\s*\(/i,
+        /\b(?:redact|rate_limit|audit)\s*\(/i
+      ].some((pattern) => pattern.test(content));
+    }
+    function selectedResolvedReferences(referencePaths, fetchedPaths, analyzedPaths) {
+      return {
+        fetched: referencePaths.filter((filePath) => fetchedPaths.has(filePath)).length,
+        parsed: referencePaths.filter((filePath) => analyzedPaths.has(filePath)).length
+      };
+    }
+    function getLanguageForPath(filePath) {
+      switch (path6.extname(filePath).toLowerCase()) {
+        case ".py":
+          return "python";
+        case ".ts":
+        case ".tsx":
+        case ".js":
+        case ".jsx":
+          return "typescript";
+        case ".go":
+          return "go";
+        case ".java":
+          return "java";
+        case ".rs":
+          return "rust";
+        case ".cs":
+          return "c_sharp";
+        default:
+          return "";
+      }
+    }
+    function isRecognizedMcpConfig3(filePath) {
+      const normalized = normalizeRepositoryPath(filePath).toLowerCase();
+      return normalized.endsWith("/mcp.json") || normalized.endsWith("/.mcp.json") || normalized.endsWith("/.vscode/mcp.json") || normalized.endsWith("/.cursor/mcp.json") || normalized.endsWith("/claude_desktop_config.json") || normalized === "mcp.json" || normalized === ".mcp.json" || normalized === "claude_desktop_config.json";
+    }
+    function evidenceKindForRule(ruleId, explicit) {
+      return explicit || (ABSENCE_REQUIREMENTS[ruleId] ? "absence" : "direct");
+    }
+    function truncateEvidence(line) {
+      const normalized = line.trim().replace(/\s+/g, " ");
+      return normalized.length <= 180 ? normalized : `${normalized.slice(0, 179)}\u2026`;
+    }
+    function locateEvidence(content, startLine, matchedText) {
+      const lines = content.split(/\r?\n/);
+      const needle = (matchedText || "").split(/\r?\n/).map((value) => value.trim()).find(Boolean);
+      if (needle) {
+        const index2 = lines.findIndex((line) => line.includes(needle));
+        if (index2 >= 0) {
+          return {
+            evidence: truncateEvidence(lines[index2]),
+            line: index2 + 1,
+            column: Math.max(1, lines[index2].indexOf(needle) + 1)
+          };
+        }
+      }
+      const fallback2 = lines[Math.max(0, startLine - 1)] || lines.find((line) => line.trim()) || "";
+      return { evidence: truncateEvidence(fallback2), line: Math.max(1, startLine), column: 1 };
+    }
+    function ruleRecommendation(fallback2) {
+      return fallback2 || "Review the prompt or configuration and apply the documented safer pattern.";
+    }
+    function mergeScanResults(results) {
+      const byFile = /* @__PURE__ */ new Map();
+      for (const result of results) {
+        const key = path6.resolve(result.filePath);
+        const existing = byFile.get(key) || { filePath: result.filePath, findings: [] };
+        existing.findings.push(...result.findings || []);
+        byFile.set(key, existing);
+      }
+      for (const result of byFile.values()) {
+        const seen = /* @__PURE__ */ new Set();
+        result.findings = result.findings.filter((finding) => {
+          const key = [
+            finding.rule_id,
+            finding.severity,
+            finding.line || 1,
+            finding.column || 1,
+            finding.evidence || finding.message || ""
+          ].join("|");
+          if (seen.has(key))
+            return false;
+          seen.add(key);
+          return true;
+        }).sort((a, b) => String(a.rule_id).localeCompare(String(b.rule_id)) || (a.line || 1) - (b.line || 1) || (a.column || 1) - (b.column || 1));
+      }
+      return Array.from(byFile.values()).sort((a, b) => a.filePath.localeCompare(b.filePath));
+    }
+    async function scanAnalyzedFilesForRepository(rootPath, analyzedFiles) {
+      const root = path6.resolve(rootPath);
+      const results = [];
+      for (const file of analyzedFiles) {
+        const absolutePath = path6.join(root, file.path);
+        const content = file.content;
+        const findings = [];
+        const language = getLanguageForPath(file.path);
+        if (isRecognizedMcpConfig3(file.path)) {
+          const mcp = (0, mcp_1.auditMcpConfig)(absolutePath, content);
+          findings.push(...mcp.findings.map((finding) => ({
+            rule_id: finding.rule_id,
+            category: "security",
+            severity: finding.severity,
+            line: finding.line || 1,
+            column: finding.column || 1,
+            message: finding.message,
+            fix: finding.fix,
+            recommendation: finding.fix,
+            evidence: finding.evidence ? `${finding.server ? `server: ${finding.server}; ` : ""}${finding.evidence}` : finding.server ? `server: ${finding.server}; path: ${finding.path}` : finding.path,
+            confidence: (0, rules_1.findingConfidence)(finding.rule_id),
+            why: finding.message,
+            risk: "MCP configuration may expose tools, credentials, or execution capability beyond the agent workflow trust boundary.",
+            waived: false,
+            workflow: finding.workflow || (0, workflow_1.inferWorkflowForFinding)({
+              ruleId: finding.rule_id,
+              severity: finding.severity,
+              // Remediation `fix` text ("rotate credentials", "move secrets to
+              // env") must not drive sink inference — use the finding message only.
+              text: finding.message,
+              content,
+              filePath: absolutePath,
+              line: finding.line || 1,
+              column: finding.column || 1,
+              message: finding.message
+            })
+          })));
+        }
+        const artifactKind = (0, artifacts_1.inferArtifactKind)(absolutePath);
+        const executionIntent = (0, artifacts_1.inferExecutionIntent)(absolutePath, artifactKind);
+        const prompts = await (0, parser_1.parseFile)({ filePath: absolutePath, content, language });
+        for (const prompt of prompts) {
+          const evaluated = (0, rules_1.evaluatePrompt)({
+            text: prompt.text,
+            language,
+            context: {
+              filePath: absolutePath,
+              artifactKind,
+              executionIntent,
+              sourceType: prompt.sourceType,
+              hasExplicitPromptBlock: prompt.sourceType === "config_file"
+            }
+          });
+          for (const finding of evaluated.findings) {
+            const evidenceKind = evidenceKindForRule(finding.rule_id, finding.evidenceKind);
+            const located = locateEvidence(content, prompt.startLine, finding.matchedText);
+            const line = evidenceKind === "absence" ? prompt.startLine : located.line;
+            const column = evidenceKind === "absence" ? 1 : located.column;
+            findings.push({
+              rule_id: finding.rule_id,
+              category: finding.category,
+              severity: finding.severity,
+              line,
+              column,
+              message: finding.explanation,
+              fix: ruleRecommendation(finding.suggested_fix),
+              recommendation: ruleRecommendation(finding.suggested_fix),
+              evidence: evidenceKind === "absence" ? finding.missingRequirement || ABSENCE_REQUIREMENTS[finding.rule_id] || finding.explanation : located.evidence,
+              evidenceKind,
+              scopeLabel: evidenceKind === "absence" ? finding.scopeLabel || "Instruction block" : void 0,
+              missingRequirement: evidenceKind === "absence" ? finding.missingRequirement || ABSENCE_REQUIREMENTS[finding.rule_id] || finding.explanation : void 0,
+              scopeStartLine: evidenceKind === "absence" ? prompt.startLine : void 0,
+              scopeEndLine: evidenceKind === "absence" ? prompt.endLine : void 0,
+              confidence: (0, rules_1.findingConfidence)(finding.rule_id, evidenceKind),
+              why: finding.explanation,
+              risk: finding.explanation,
+              waived: false,
+              artifactKind,
+              executionIntent,
+              workflow: finding.workflow || (0, workflow_1.inferWorkflowForFinding)({
+                ruleId: finding.rule_id,
+                severity: finding.severity,
+                text: prompt.text,
+                content,
+                filePath: absolutePath,
+                line,
+                column,
+                message: finding.explanation
+              })
+            });
+          }
+        }
+        for (const secret of (0, rules_1.scanContentForSecrets)(content, absolutePath)) {
+          const secretFix = artifactKind === "workflow" ? "Restrict workflow permissions to least privilege, protect environments, avoid exposing secrets to pull_request or other untrusted triggers, scope secrets to the minimum jobs and environments, pin actions to trusted versions, and validate shell inputs before use." : "Move secrets to environment variables or a secret manager, rotate exposed credentials, and keep secrets out of executable instructions and checked-in configuration.";
+          findings.push({
+            rule_id: "sec_owasp_llm02_pii",
+            category: "security",
+            severity: secret.documentedExample ? "medium" : "high",
+            line: secret.line,
+            column: secret.column,
+            message: `Potential Sensitive Information Disclosure (OWASP LLM02): Hardcoded ${secret.name} found in source.`,
+            fix: secretFix,
+            recommendation: secretFix,
+            evidence: truncateEvidence(content.split(/\r?\n/)[secret.line - 1] || secret.matchedText),
+            confidence: "HIGH",
+            why: `A hardcoded ${secret.name} in source can leak through logs, prompts, responses, or repository history.`,
+            risk: "Secrets or sensitive data in prompt text can leak through logs, responses, screenshots, or repository history.",
+            waived: false,
+            artifactKind,
+            executionIntent
+          });
+        }
+        const contentLines = content.split(/\r?\n/);
+        for (const threat of (0, codeThreats_1.scanCodeForThreats)(file.path, content)) {
+          findings.push({
+            rule_id: threat.ruleId,
+            category: "security",
+            severity: threat.severity,
+            line: threat.line,
+            column: threat.column,
+            message: threat.message,
+            fix: codeThreats_1.CODE_THREAT_REMEDIATION[threat.ruleId],
+            recommendation: codeThreats_1.CODE_THREAT_REMEDIATION[threat.ruleId],
+            evidence: truncateEvidence(contentLines[threat.line - 1] || threat.message),
+            confidence: (0, rules_1.findingConfidence)(threat.ruleId),
+            why: `${threat.source} reaches ${threat.sink}.`,
+            risk: codeThreats_1.CODE_THREAT_RISK[threat.ruleId],
+            waived: false,
+            artifactKind,
+            executionIntent,
+            ...threat.quotedExample ? { severity_note: quotedExample_1.QUOTED_EXAMPLE_NOTE } : {}
+          });
+        }
+        results.push({ filePath: absolutePath, findings });
+      }
+      return mergeScanResults(results);
+    }
+    function mergeAnalyses(results) {
+      return {
+        selectedPaths: uniqueSorted(results.flatMap((result) => result.selectedPaths)),
+        fetchedPaths: uniqueSorted(results.flatMap((result) => result.fetchedPaths)),
+        successful: results.flatMap((result) => result.successful).sort((a, b) => a.path.localeCompare(b.path)),
+        failures: results.flatMap((result) => result.failures).sort((a, b) => a.path.localeCompare(b.path))
+      };
+    }
+    function selectNextCandidates(candidates, enriched, selected, metadataByPath, budget) {
+      const byPath = candidateByPath(candidates);
+      const eligible = (0, contentDiscovery_1.rankContentEnrichedCandidates)(enriched).filter((candidate) => byPath.has(candidate.path) && !selected.has(candidate.path));
+      const remaining = remainingFiles(selected, budget);
+      if (remaining <= 0)
+        return [];
+      const selectedNext = (0, discovery_1.selectInitialAcquisitionSet)(eligible, {
+        maxFiles: remaining,
+        maxBytes: remainingBytes(selected, metadataByPath, budget),
+        categoryMinimums: { control: 0, capability: 0, entry_point: 0 }
+      });
+      return selectedNext.map((candidate) => byPath.get(candidate.path)).filter(Boolean);
+    }
+    async function fetchSelectedFiles(source, paths, budget, fetched) {
+      const remainingPaths = uniqueSorted(paths).filter((filePath) => !fetched.has(filePath));
+      if (remainingPaths.length === 0)
+        return [];
+      const requestCost = source.getCapabilities().localSearch ? 0 : 1;
+      const remainingApiRequests = requestCost > 0 && budget.maxApiRequests !== void 0 ? Math.max(0, budget.maxApiRequests - source.getBudgetUsage().requestsUsed) : remainingPaths.length;
+      const files = await source.fetchFiles(remainingPaths, {
+        maxFiles: Math.min(remainingPaths.length, remainingApiRequests),
+        maxBytes: Math.max(0, budget.maxBytes - source.getBudgetUsage().bytesFetched),
+        requestCost
+      });
+      for (const file of files)
+        fetched.set(normalizeRepositoryPath(file.path), file);
+      return files;
+    }
+    function buildCompleteness(input) {
+      const analysis = mergeAnalyses(input.analyses);
+      const analyzedByPath = new Map(analysis.successful.map((file) => [file.path, file]));
+      const analyzedPaths = new Set(analyzedByPath.keys());
+      const fetchedPaths = new Set(input.fetched.keys());
+      const referencePaths = uniqueSorted(input.resolvedReferences);
+      const resolvedReferenceCounts = selectedResolvedReferences(referencePaths, fetchedPaths, analyzedPaths);
+      const privileged = privilegedFiles(analysis.successful);
+      const unresolvedContext = privileged.filter((file) => !hasResolvedControlContext(file, analyzedByPath)).map((file) => ({
+        capability: capabilityType(file.capabilitySignals.find((signal) => PRIVILEGED_CAPABILITIES.has(signal)) || "unknown"),
+        artifactId: input.report.artifacts.find((artifact) => artifact.relativePath === file.path)?.id || file.path,
+        missingFilesOrControls: uniqueSorted([
+          ...input.unresolvedReferences,
+          ...referencePaths.filter((reference) => !analyzedPaths.has(reference)),
+          "approval/sandbox/control context"
+        ])
+      }));
+      const graphConnectedFiles = new Set(input.report.artifacts.map((artifact) => normalizeRepositoryPath(artifact.relativePath)));
+      const graphConnectedCount = Array.from(graphConnectedFiles).filter((filePath) => analyzedPaths.has(filePath)).length;
+      const selectedCount = input.selected.size;
+      const scannerCoveredSelectedFiles = analysis.successful.every((file) => input.scannerAnalyzedPaths.has(file.path));
+      const repositoryComplete = selectedCount === input.inventory.length && input.fetched.size === selectedCount && analysis.failures.length === 0 && scannerCoveredSelectedFiles && input.unresolvedReferences.size === 0 && unresolvedContext.length === 0 && !input.budgetExhausted && !input.requestBudgetExhausted && input.relevantFailures.length === 0;
+      const coverageStatus = repositoryComplete ? "repository_complete" : unresolvedContext.length === 0 && input.unresolvedReferences.size === 0 && input.relevantFailures.length === 0 && !input.budgetExhausted && !input.requestBudgetExhausted && selectedCount > 0 ? "path_complete" : "partial";
+      const verdictScope = repositoryComplete ? "repository_complete" : coverageStatus === "path_complete" ? "path_complete" : "partial_context";
+      const reasonParts = [];
+      if (repositoryComplete)
+        reasonParts.push("Every inventoried file was selected, fetched, parsed, and analyzed within budget.");
+      if (input.budgetExhausted)
+        reasonParts.push("File or byte acquisition budget was exhausted.");
+      if (input.requestBudgetExhausted)
+        reasonParts.push("API request budget was exhausted.");
+      if (!scannerCoveredSelectedFiles)
+        reasonParts.push("Scanner analysis did not complete for every parsed file.");
+      if (input.unresolvedReferences.size > 0)
+        reasonParts.push(`${input.unresolvedReferences.size} references were unresolved.`);
+      if (unresolvedContext.length > 0)
+        reasonParts.push(`${unresolvedContext.length} privileged capabilities are missing resolved control context.`);
+      if (input.relevantFailures.length > 0)
+        reasonParts.push(`${input.relevantFailures.length} relevant files failed fetch or parse.`);
+      if (reasonParts.length === 0)
+        reasonParts.push("All selected path context was fetched, parsed, and analyzed; repository-wide coverage remains bounded.");
+      return {
+        mode: input.mode,
+        coverageStatus,
+        files: {
+          inventoried: input.inventory.length,
+          selected: selectedCount,
+          fetched: input.fetched.size,
+          parsed: analysis.successful.length,
+          analyzed: analysis.successful.length,
+          graphConnected: graphConnectedCount
+        },
+        capabilities: {
+          discovered: privileged.length,
+          withControlNeighborhoodSearched: privileged.filter((file) => input.controlNeighborhoodSearched.has(file.path)).length,
+          withControlContextResolved: privileged.filter((file) => hasResolvedControlContext(file, analyzedByPath)).length,
+          unresolved: unresolvedContext.length
+        },
+        references: {
+          discovered: referencePaths.length + input.unresolvedReferences.size,
+          fetched: resolvedReferenceCounts.fetched,
+          parsed: resolvedReferenceCounts.parsed,
+          resolved: referencePaths.filter((filePath) => analyzedPaths.has(filePath)).length,
+          unresolved: input.unresolvedReferences.size + referencePaths.filter((filePath) => !analyzedPaths.has(filePath)).length
+        },
+        unresolvedContext,
+        verdictScope,
+        coverageReason: reasonParts.join(" ")
+      };
+    }
+    async function evaluateRepositoryWithClosure(options) {
+      const mode = options.mode || "bounded";
+      const started = Date.now();
+      await (0, codeCapabilities_1.loadCodeCapabilityGrammars)();
+      const inventory = (await options.source.inventory()).map((file) => ({
+        ...file,
+        path: normalizeRepositoryPath(file.path)
+      })).sort((a, b) => a.path.localeCompare(b.path));
+      const metadataByPath = new Map(inventory.map((file) => [file.path, file]));
+      const lifecycle = /* @__PURE__ */ new Map();
+      for (const file of inventory)
+        markLifecycle(lifecycle, file.path, "inventoried");
+      const metadataCandidates = (0, discovery_1.discoverRepositoryCandidates)(inventory);
+      const inventoryBytes = inventory.reduce((total, file) => total + (file.size || 0), 0);
+      const repositoryFitsBudget = inventory.length <= options.budget.maxFiles && inventoryBytes <= options.budget.maxBytes;
+      const initialMaxFiles = repositoryFitsBudget ? options.budget.maxFiles : Math.max(1, Math.ceil(options.budget.maxFiles * 0.6));
+      const initial = (0, discovery_1.selectInitialAcquisitionSet)(metadataCandidates, {
+        maxFiles: initialMaxFiles,
+        maxBytes: options.budget.maxBytes
+      });
+      const selected = /* @__PURE__ */ new Set();
+      const fetched = /* @__PURE__ */ new Map();
+      const analyses = [];
+      const unresolvedReferences = /* @__PURE__ */ new Set();
+      const resolvedReferences = /* @__PURE__ */ new Set();
+      const controlNeighborhoodSearched = /* @__PURE__ */ new Set();
+      const relevantFailures = [];
+      let budgetExhausted = initial.length < metadataCandidates.length && initial.length >= options.budget.maxFiles;
+      let requestBudgetExhausted = false;
+      let frontierSelections = initial.map((candidate) => candidate.path);
+      let depth = 0;
+      while (frontierSelections.length > 0 && depth <= options.budget.maxReferenceDepth) {
+        for (const filePath of frontierSelections) {
+          selected.add(filePath);
+          markLifecycle(lifecycle, filePath, "selected");
+        }
+        const beforeUsage = options.source.getBudgetUsage();
+        const fetchedFiles = await fetchSelectedFiles(options.source, frontierSelections, options.budget, fetched);
+        const afterUsage = options.source.getBudgetUsage();
+        requestBudgetExhausted = requestBudgetExhausted || afterUsage.requestLimit !== Number.MAX_SAFE_INTEGER && afterUsage.requestsUsed >= afterUsage.requestLimit || options.budget.maxApiRequests !== void 0 && afterUsage.requestsUsed >= options.budget.maxApiRequests;
+        const fetchedNow = new Set(fetchedFiles.map((file) => normalizeRepositoryPath(file.path)));
+        for (const file of fetchedFiles)
+          markLifecycle(lifecycle, file.path, "fetched");
+        for (const filePath of frontierSelections) {
+          if (!fetchedNow.has(filePath) && !fetched.has(filePath)) {
+            const reason = afterUsage.requestLimit !== Number.MAX_SAFE_INTEGER && afterUsage.requestsUsed >= afterUsage.requestLimit || options.budget.maxApiRequests !== void 0 && afterUsage.requestsUsed >= options.budget.maxApiRequests ? "api_request_budget_exhausted" : afterUsage.requestsUsed > beforeUsage.requestsUsed ? lifecycleReasonForUnfetched(afterUsage) : "fetch_failed";
+            markLifecycle(lifecycle, filePath, "failed", reason);
+            relevantFailures.push({ path: filePath, reason });
+          }
+        }
+        const analysis = (0, contentDiscovery_1.analyzeFetchedFiles)(fetchedFiles, { selectedPaths: frontierSelections });
+        analyses.push(analysis);
+        for (const file of analysis.successful) {
+          markLifecycle(lifecycle, file.path, "parsed");
+          markLifecycle(lifecycle, file.path, "analyzed");
+        }
+        for (const failure of analysis.failures) {
+          markLifecycle(lifecycle, failure.path, "failed", failure.reason);
+          relevantFailures.push({ path: failure.path, reason: failure.reason });
+        }
+        const allAnalysis = mergeAnalyses(analyses);
+        const references = (0, contentDiscovery_1.extractReferences)(analysis.successful, inventory);
+        for (const reference of references.resolved)
+          resolvedReferences.add(reference);
+        for (const reference of references.unresolved)
+          unresolvedReferences.add(reference);
+        for (const file of privilegedFiles(analysis.successful))
+          controlNeighborhoodSearched.add(file.path);
+        const controls = (0, contentDiscovery_1.findControlNeighborhood)(analysis.successful, references, inventory);
+        const nextCandidates = [...references.candidates, ...controls].filter((candidate) => metadataByPath.has(candidate.path) && !selected.has(candidate.path));
+        const enriched = (0, contentDiscovery_1.enrichCandidates)(metadataCandidates, allAnalysis);
+        frontierSelections = selectNextCandidates(nextCandidates, enriched, selected, metadataByPath, options.budget).map((candidate) => candidate.path);
+        budgetExhausted = budgetExhausted || frontierSelections.length < nextCandidates.length && remainingFiles(selected, options.budget) <= 0;
+        if (Date.now() - started >= options.budget.maxDurationMs) {
+          budgetExhausted = true;
+          break;
+        }
+        if (requestBudgetExhausted && frontierSelections.length > 0)
+          break;
+        depth += 1;
+      }
+      const analyzedFiles = mergeAnalyses(analyses).successful;
+      const inMemoryFiles = analyzedFiles.map((file) => ({
+        path: file.path,
+        content: file.content
+      }));
+      const generatedScanResults = await scanAnalyzedFilesForRepository(options.rootPath, analyzedFiles);
+      const scanResults = mergeScanResults([...options.scanResults || [], ...generatedScanResults]);
+      const scannerAnalyzedPaths = new Set(generatedScanResults.map((result) => normalizeRepositoryPath(path6.relative(path6.resolve(options.rootPath), path6.resolve(result.filePath)))));
+      const { artifacts, scanStats } = (0, analyzer_1.analyzeRepositoryArtifactsFromFiles)(options.rootPath, inMemoryFiles, {
+        maxFiles: inMemoryFiles.length || 1
+      });
+      const executionGraph = (0, analyzer_1.buildRepositoryExecutionMap)(artifacts, scanResults, options.rootPath);
+      const provisionalReport = (0, analyzer_1.evaluateCanonicalFindings)({
+        rootPath: options.rootPath,
+        analyzedArtifacts: artifacts,
+        executionGraph,
+        profileEvidence: options.profileEvidence || { signals: [] },
+        scanCompleteness: {
+          mode,
+          coverageStatus: "unknown",
+          files: { inventoried: 0, selected: 0, fetched: 0, parsed: 0, analyzed: 0, graphConnected: 0 },
+          capabilities: { discovered: 0, withControlNeighborhoodSearched: 0, withControlContextResolved: 0, unresolved: 0 },
+          references: { discovered: 0, fetched: 0, parsed: 0, resolved: 0, unresolved: 0 },
+          unresolvedContext: [],
+          verdictScope: "partial_context",
+          coverageReason: "Completeness is calculated after closure orchestration."
+        },
+        threatModel: options.threatModel,
+        scanResults,
+        scanStats
+      });
+      const completeness = buildCompleteness({
+        mode,
+        inventory,
+        selected,
+        fetched,
+        analyses,
+        lifecycle,
+        report: provisionalReport,
+        unresolvedReferences,
+        resolvedReferences,
+        controlNeighborhoodSearched,
+        budgetExhausted,
+        requestBudgetExhausted,
+        relevantFailures,
+        scannerAnalyzedPaths
+      });
+      const report = (0, analyzer_1.evaluateCanonicalFindings)({
+        rootPath: options.rootPath,
+        analyzedArtifacts: artifacts,
+        executionGraph,
+        profileEvidence: options.profileEvidence || { signals: [] },
+        scanCompleteness: completeness,
+        threatModel: options.threatModel,
+        scanResults,
+        scanStats
+      });
+      const graphConnectedPaths = new Set(report.artifacts.map((artifact) => normalizeRepositoryPath(artifact.relativePath)));
+      for (const filePath of graphConnectedPaths) {
+        if (lifecycle.get(filePath)?.status === "analyzed")
+          markLifecycle(lifecycle, filePath, "graph_connected");
+      }
+      return {
+        report,
+        completeness,
+        acquisition: options.source.getBudgetUsage(),
+        lifecycle: Array.from(lifecycle.entries()).map(([filePath, value]) => ({ path: filePath, status: value.status, reason: value.reason })).sort((a, b) => a.path.localeCompare(b.path)),
+        analyzedFiles
+      };
     }
   }
 });
