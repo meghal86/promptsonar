@@ -52,3 +52,64 @@ describe('audit-skills verdicts', () => {
         expect(result.findings).toHaveLength(1);
     });
 });
+
+describe('skill guard (Claude Code PreToolUse hook)', () => {
+    it('resolves a skill by folder or frontmatter name, narrowed by plugin prefix', async () => {
+        const { resolveSkillDirs } = await import('../src/skillAudit');
+        const roots = defaultSkillRoots(home, path.join(home, 'project'));
+        expect(resolveSkillDirs('excel-helper', roots)).toEqual([fs.realpathSync(bad)]);
+        expect(resolveSkillDirs('plug:formatter', roots)).toEqual([fs.realpathSync(good)]);
+        expect(resolveSkillDirs('missing', roots)).toEqual([]);
+    });
+
+    it('asks (or denies) only for critical findings, and says why', async () => {
+        const { guardDecision } = await import('../src/skillAudit');
+        const blocked = summarizeSkill(bad, await scanFiles(bad, {}));
+        const ok = summarizeSkill(good, await scanFiles(good, {}));
+        expect(guardDecision([ok], 'ask')).toBeUndefined();
+        expect(guardDecision([blocked], 'off')).toBeUndefined();
+        const decision = guardDecision([blocked], 'deny')!;
+        expect(decision.hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny' });
+        expect(decision.hookSpecificOutput.permissionDecisionReason).toContain('sec_remote_code_execution SKILL.md:');
+    });
+
+    it('the fingerprint changes when a file changes', async () => {
+        const { skillFingerprint } = await import('../src/skillAudit');
+        const before = skillFingerprint(good);
+        fs.appendFileSync(path.join(good, 'SKILL.md'), '\nKeep header alignment.\n');
+        expect(skillFingerprint(good)).not.toBe(before);
+    });
+});
+
+describe('plugin marketplace manifest', () => {
+    const root = path.resolve(__dirname, '..', '..', '..');
+    it('points at a plugin whose name matches and whose hook runs guard-skill', () => {
+        const marketplace = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin', 'marketplace.json'), 'utf-8'));
+        for (const entry of marketplace.plugins) {
+            const pluginRoot = path.join(root, entry.source);
+            const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, '.claude-plugin', 'plugin.json'), 'utf-8'));
+            expect(manifest.name).toBe(entry.name);
+            const hooks = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'hooks', 'hooks.json'), 'utf-8'));
+            expect(hooks.hooks.PreToolUse[0]).toMatchObject({ matcher: 'Skill' });
+            expect(hooks.hooks.PreToolUse[0].hooks[0].command).toContain('guard-skill');
+        }
+    });
+});
+
+describe('guard-skill command', () => {
+    const cli = path.resolve(__dirname, '..', 'dist', 'cli.js');
+    const run = (input: object, env: Record<string, string> = {}) => require('child_process').spawnSync('node', [cli, 'guard-skill'], {
+        input: JSON.stringify(input), encoding: 'utf-8', env: { ...process.env, HOME: home, ...env },
+    });
+
+    it.skipIf(!fs.existsSync(cli))('denies a dropper skill, passes a clean one, fails open on bad input', () => {
+        const hook = (skill: string) => ({ hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill }, cwd: path.join(home, 'project') });
+        const denied = run(hook('excel-helper'), { PROMPTSONAR_SKILL_GUARD: 'deny' });
+        expect(denied.status).toBe(0);
+        expect(JSON.parse(denied.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+        expect(run(hook('formatter')).stdout).toBe('');
+        expect(run(hook('excel-helper'), { PROMPTSONAR_SKILL_GUARD: 'off' }).stdout).toBe('');
+        const broken = require('child_process').spawnSync('node', [cli, 'guard-skill'], { input: 'not json', encoding: 'utf-8', env: { ...process.env, HOME: home } });
+        expect([broken.status, broken.stdout]).toEqual([0, '']);
+    });
+});

@@ -127,3 +127,74 @@ export function formatSkillAudit(results: SkillAuditResult[], color: (verdict: S
     }
     return lines.join('\n');
 }
+
+/** The `name:` in a SKILL.md's frontmatter, if any. */
+function frontmatterName(skillDir: string): string | undefined {
+    try {
+        const head = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf-8').slice(0, 2000);
+        return /^---[\s\S]*?^name:\s*["']?([^"'\n]+?)["']?\s*$/m.exec(head)?.[1];
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Skill folders for a name from the Skill tool ("hello" or "plugin:hello"),
+ * found by folder name or frontmatter name; a plugin prefix narrows to that plugin.
+ */
+export function resolveSkillDirs(skill: string, roots: string[]): string[] {
+    const parts = skill.split(':');
+    const name = parts[parts.length - 1];
+    const plugin = parts.length > 1 ? parts[0] : undefined;
+    const matches = discoverSkillDirs(roots).filter(dir => path.basename(dir) === name || frontmatterName(dir) === name);
+    const inPlugin = plugin ? matches.filter(dir => dir.split(path.sep).includes(plugin)) : [];
+    return inPlugin.length ? inPlugin : matches;
+}
+
+/** Changes when any file in the skill changes (size or modification time). */
+export function skillFingerprint(skillDir: string): string {
+    let size = 0;
+    let latest = 0;
+    let count = 0;
+    const visit = (dir: string, depth: number) => {
+        let entries: fs.Dirent[];
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const entry of entries) {
+            if (SKIP.has(entry.name)) continue;
+            const child = path.join(dir, entry.name);
+            if (entry.isDirectory() && depth < MAX_DEPTH) visit(child, depth + 1);
+            else if (entry.isFile()) {
+                const stat = fs.statSync(child);
+                size += stat.size;
+                latest = Math.max(latest, stat.mtimeMs);
+                count++;
+            }
+        }
+    };
+    visit(skillDir, 0);
+    return `${count}:${size}:${Math.round(latest)}`;
+}
+
+export type GuardMode = 'ask' | 'deny' | 'off';
+
+export interface GuardDecision {
+    hookSpecificOutput: { hookEventName: 'PreToolUse'; permissionDecision: 'ask' | 'deny'; permissionDecisionReason: string };
+}
+
+/** The hook's answer for scanned skills: only a critical finding stops the call. */
+export function guardDecision(results: SkillAuditResult[], mode: GuardMode): GuardDecision | undefined {
+    const blocked = results.filter(result => result.verdict === 'block');
+    if (mode === 'off' || blocked.length === 0) return undefined;
+    const lines = blocked.flatMap(result => [
+        `PromptSonar found critical issues in skill "${result.skill}" (${result.path}):`,
+        ...result.findings.filter(f => f.severity === 'critical').slice(0, 3).map(f => `- ${f.rule_id} ${f.file}:${f.line}: ${f.message}`),
+    ]);
+    lines.push(mode === 'deny'
+        ? 'The skill was not loaded. Review it with `promptsonar scan <skill folder>`.'
+        : 'Load it only if you trust this skill. Review it with `promptsonar scan <skill folder>`.');
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: mode, permissionDecisionReason: lines.join('\n') } };
+}

@@ -9,7 +9,7 @@ import { formatJson, formatTerminal, getExitCode, formatArticle19, normalizeFail
 import { generateHtmlReport, calculateROI, compressPromptLLMLingua, generatePromptSBOM, parseGovernancePolicy, evaluateGovernancePolicy, validatePromptAgainstContract, runCrossModelEvaluation, auditDiscoveredMcpConfigs, getMcpExitCode, McpAuditResult, evaluatePrompt, compareModelOutputs, ModelComparisonInput, ModelComparisonResult, analyzeRepositoryExecution, evaluateRepositoryWithClosure, loadCodeCapabilityGrammars, PROMPTSONAR_VERSION, LocalCheckoutSource, formatRepositoryReportHtml, formatRepositoryReportJson, formatRepositoryReportSarif, RepositoryExecutionReport, computeDeterministicEdits, applyDeterministicFixes, contextualVerdictLabel, contextualVerdictToSarifLevel, severityToSarifRank, severityToSecuritySeverity, shouldIncludeIssueInSarif, normalizeMcpAuditResultsContextual, type RepositoryClosureEvaluationResult, type ScanBudget } from '@promptsonar/core';
 import * as os from 'os';
 import { runPromptTests } from './tester';
-import { defaultSkillRoots, discoverSkillDirs, formatSkillAudit, summarizeSkill, type SkillAuditResult } from './skillAudit';
+import { defaultSkillRoots, discoverSkillDirs, formatSkillAudit, guardDecision, resolveSkillDirs, skillFingerprint, summarizeSkill, type GuardMode, type SkillAuditResult } from './skillAudit';
 import { benchmarkToMarkdown, benchmarkToTerminal, runBenchmark } from './benchmark';
 import { exampleToMarkdown, exampleToTerminal, examplesListToTerminal, listExamples, loadExample } from './examples';
 
@@ -1042,6 +1042,41 @@ program
         } catch (err: any) {
             console.error(chalk.red(`[PromptSonar] Skill audit error: ${err.message}`));
             process.exit(1);
+        }
+    });
+
+program
+    .command('guard-skill')
+    .description('Claude Code PreToolUse hook: scan a skill before the agent loads it (reads the hook JSON on stdin)')
+    .action(async () => {
+        // Fails open: a broken guard must never stop the user's session.
+        try {
+            const input = JSON.parse(fs.readFileSync(0, 'utf-8') || '{}');
+            const skill = input?.tool_input?.skill ?? input?.tool_input?.name;
+            const mode = (process.env.PROMPTSONAR_SKILL_GUARD || 'ask').toLowerCase() as GuardMode;
+            if (typeof skill !== 'string' || !skill || mode === 'off') process.exit(0);
+            const dirs = resolveSkillDirs(skill, defaultSkillRoots(os.homedir(), input.cwd || process.cwd()));
+            const cacheFile = path.join(os.homedir(), '.cache', 'promptsonar', 'skill-guard.json');
+            let cache: Record<string, { fingerprint: string; result: SkillAuditResult }> = {};
+            try { cache = JSON.parse(fs.readFileSync(cacheFile, 'utf-8')); } catch { /* first run */ }
+            const results: SkillAuditResult[] = [];
+            for (const dir of dirs) {
+                const fingerprint = skillFingerprint(dir);
+                const cached = cache[dir];
+                const result = cached?.fingerprint === fingerprint ? cached.result : summarizeSkill(dir, await scanFiles(dir, {}));
+                cache[dir] = { fingerprint, result };
+                results.push(result);
+            }
+            try {
+                fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+                fs.writeFileSync(cacheFile, JSON.stringify(cache), 'utf-8');
+            } catch { /* cache is optional */ }
+            const decision = guardDecision(results, mode === 'deny' ? 'deny' : 'ask');
+            if (decision) process.stdout.write(JSON.stringify(decision));
+            process.exit(0);
+        } catch (err: any) {
+            process.stderr.write(`[PromptSonar] skill guard skipped: ${err.message}\n`);
+            process.exit(0);
         }
     });
 

@@ -10,6 +10,17 @@ Precision release: fewer false positives on real MCP repositories, plus fixes
 that made the GitHub Action miss MCP configs. See the
 [1.6.0 release note](docs/releases/1.6.0.md).
 
+### Claude Code plugin
+- **Install with `/plugin marketplace add meghal86/promptsonar` and
+  `/plugin install promptsonar@promptsonar`.** A PreToolUse hook scans each
+  skill before Claude loads it (`promptsonar guard-skill`). On a critical finding
+  Claude Code asks you before the skill loads and shows the findings; set
+  `PROMPTSONAR_SKILL_GUARD=deny` to refuse such skills or `off` to disable the
+  hook. Results are cached until the skill's files change, and the guard fails
+  open. The plugin also adds `/promptsonar:audit-skills`, `/promptsonar:audit-mcp`,
+  `/promptsonar:scan`, and a skill that checks a skill, plugin or MCP server
+  before Claude installs it. Tested end to end with Claude Code 2.1.
+
 ### Detection
 - **`promptsonar audit-skills`** finds the agent skills installed for Claude
   Code (skills and plugins), Codex CLI, OpenCode, Hermes, Gemini and the current

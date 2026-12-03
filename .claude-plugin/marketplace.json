@@ -1,0 +1,18 @@
+{
+  "name": "promptsonar",
+  "owner": {
+    "name": "PromptSonar",
+    "url": "https://github.com/meghal86/promptsonar"
+  },
+  "description": "Static security checks for agent skills, MCP configs and prompts. Local, deterministic, no LLM calls.",
+  "plugins": [
+    {
+      "name": "promptsonar",
+      "source": "./plugins/promptsonar",
+      "description": "Checks every skill before Claude loads it, and audits installed skills and MCP servers. Local and deterministic: no LLM calls, nothing leaves your machine.",
+      "version": "1.6.0",
+      "category": "security",
+      "tags": ["security", "agent-skills", "mcp", "prompt-injection", "supply-chain", "static-analysis"]
+    }
+  ]
+}

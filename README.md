@@ -13,6 +13,19 @@ Local, deterministic, zero LLM calls.
 
 ## Quick start
 
+**In Claude Code**, install the plugin. It then checks every skill before Claude
+loads it and asks you first if it finds a critical issue:
+
+```text
+/plugin marketplace add meghal86/promptsonar
+/plugin install promptsonar@promptsonar
+```
+
+It also adds `/promptsonar:audit-skills`, `/promptsonar:audit-mcp` and
+`/promptsonar:scan`; see [the plugin README](plugins/promptsonar/README.md).
+
+**From the command line:**
+
 ```bash
 # Check every agent skill installed on this machine before an agent loads it
 # (Claude Code skills and plugins, Codex, OpenCode, Hermes, Gemini, this project)

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${PROMPTSONAR_CLI:-npx -y @promptsonar/cli@^1.6.0} guard-skill",
+            "timeout": 90
+          }
+        ]
+      }
+    ]
+  }
+}
