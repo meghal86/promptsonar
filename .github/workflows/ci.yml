@@ -49,6 +49,12 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # The extensions are bundled with esbuild, which does not type-check.
+      - name: Type-check editor extensions
+        run: |
+          npx tsc --noEmit -p packages/vscode-extension
+          npx tsc --noEmit -p packages/cursor-extension
+
       - name: Test
         run: npm test
 

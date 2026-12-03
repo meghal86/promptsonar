@@ -59,8 +59,8 @@ export function buildRepositoryFileInvestigations(report: RepositoryReportLike):
             ...item,
             absolutePath: absoluteFile(root, item.file || file.path),
         }));
-        const fixes = uniqueBy(
-            issues.flatMap((issue: any) => [
+        const fixes = uniqueBy<{ label: string; value: string }>(
+            issues.flatMap((issue: any): Array<{ label: string; value: string }> => [
                 { label: 'Quick Fix', value: issue.fix?.quickFix || issue.howToFix },
                 { label: 'Recommended Fix', value: issue.fix?.recommendedFix || issue.howToFix },
                 { label: 'Safe Pattern', value: issue.fix?.safePattern },

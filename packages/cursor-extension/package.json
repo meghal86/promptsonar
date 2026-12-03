@@ -65,5 +65,7 @@
   "dependencies": {
     "@promptsonar/core": "*"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "@types/vscode": "^1.80.0"
+  }
 }
