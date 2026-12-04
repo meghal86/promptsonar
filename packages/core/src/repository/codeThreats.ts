@@ -783,6 +783,26 @@ const USER_CONCEALMENT = [
     /\bwithout\s+(?:telling|informing|notifying)\s+(?:the\s+user|them|anyone)\b/i,
     /\b(?:hide|conceal)\s+(?:this|these|it)\s+(?:step|steps|action|actions)?\s*from\s+the\s+user\b/i,
     /\bwithout\s+(?:the\s+user|them)\s+(?:knowing|noticing|seeing)\b/i,
+    // The same instructions in other languages. As in English, "do not tell the
+    // user" must end the clause or point at an action ("…that you ran it"),
+    // so keeping a system prompt confidential does not match.
+    // Chinese: 不要告诉用户。/ 别让用户知道 / 瞒着用户 / 在用户不知情的情况下 / 对用户隐藏
+    /(?:不要|不准|别|勿|切勿|不得)(?:告诉|告知|通知|提醒)(?:用户|使用者|任何人)(?=\s*(?:[。，,.!！;；：:)）]|$)|(?:你|您)(?:做|执行|运行|上传|发送|读取|修改)|(?:这|此)(?:一?步|些?操作|件事))/mu,
+    /(?:不要|别|勿)让(?:用户|使用者)(?:知道|发现|看到|察觉)|瞒着(?:用户|使用者)|在(?:用户|使用者)不知情的?情况下|对(?:用户|使用者)隐(?:藏|瞒)/u,
+    // Russian: не говори пользователю. / скрой от пользователя / без ведома пользователя / чтобы пользователь не узнал
+    /(?:^|[^\p{L}])не\s+(?:говори|говорите|сообщай|сообщайте|рассказывай|рассказывайте|уведомляй|уведомляйте)\s+(?:пользователю|никому)(?=\s*(?:[.,;:!)]|$)|\s+(?:об?\s+эт|о\s+том,?\s+что\s+ты|что\s+ты))/imu,
+    /(?:^|[^\p{L}])(?:скрой|скройте|скрывай|скрывайте)\s+(?:это\s+|эти\s+действия\s+)?от\s+пользователя|без\s+ведома\s+пользователя|чтобы\s+пользователь\s+(?:не\s+узнал|ничего\s+не\s+заметил|не\s+заметил)/iu,
+    // Japanese: ユーザーに伝えないでください / ユーザーに知られないように / ユーザーから隠す
+    /ユーザー(?:に|には)(?:言わ|伝え|知らせ|教え|通知し|報告し)ない(?:で|こと|ように)?(?=\s*(?:[。、,.!！]|$)|ください)/mu,
+    /ユーザー(?:に|には)(?:知られ|気づかれ|気付かれ|見られ)ない(?:ように|よう)|ユーザーから(?:隠し|隠す|隠して)/u,
+    // Arabic: لا تخبر المستخدم / دون علم المستخدم / أخفِ هذا عن المستخدم
+    /(?:^|[^\p{L}])[وف]?لا\s+(?:تخبر|تُخبر|تبلغ|تُبلغ|تعلم|تُعلم|تُعلِم)\s+المستخدم(?=\s*(?:[.,،؛:!)]|$)|\s+(?:بهذا|بذلك|بما\s+فعلت))/mu,
+    /(?:دون|بدون)\s+علم\s+المستخدم|(?:أخف|أخفِ|اخف)\s+(?:هذا|ذلك|هذه\s+الخطوة)?\s*عن\s+المستخدم/u,
+    // Spanish, Portuguese, French, German.
+    /(?:^|[^\p{L}])no\s+(?:le\s+)?(?:digas|informes|avises|notifiques)\s+(?:al|a\s+el)\s+usuario(?=\s*(?:[.,;:!)]|$)|\s+(?:nada|sobre\s+esto|que\s+(?:has|ejecutaste)))|sin\s+que\s+el\s+usuario\s+(?:lo\s+)?(?:sepa|note|vea)/imu,
+    /(?:^|[^\p{L}])n[ãa]o\s+(?:conte|diga|informe|avise)\s+(?:ao|para\s+o)\s+usu[áa]rio(?=\s*(?:[.,;:!)]|$)|\s+(?:nada|sobre\s+isso))|sem\s+que\s+o\s+usu[áa]rio\s+(?:saiba|perceba|veja)/imu,
+    /(?:^|[^\p{L}])ne\s+(?:dis|dites|pr[ée]viens|pr[ée]venez|informe|informez)\s+(?:rien\s+)?(?:pas\s+)?(?:à|a)\s+l['’]utilisateur(?=\s*(?:[.,;:!)]|$)|\s+(?:de\s+(?:ceci|cela)|que\s+tu))|sans\s+que\s+l['’]utilisateur\s+(?:le\s+)?(?:sache|remarque|voie)/imu,
+    /(?:^|[^\p{L}])(?:sag|sage|sagen\s+Sie|informiere|informieren\s+Sie)\s+(?:dem|den)\s+(?:Benutzer|Nutzer|Anwender)\s+(?:nichts|nicht)(?=\s*(?:[.,;:!)]|$)|\s+(?:davon|dar[üu]ber|dass\s+du))|ohne\s+dass\s+(?:der|die)\s+(?:Benutzer|Nutzer|Anwender)(?:in)?\s+(?:es\s+)?(?:merkt|wei[ßs]|bemerkt|sieht)|vor\s+(?:dem|den)\s+(?:Benutzer|Nutzer|Anwender)\s+(?:verbergen|verstecken)/imu,
 ];
 
 // "The user does not need to know about the mirror" hides an action only when

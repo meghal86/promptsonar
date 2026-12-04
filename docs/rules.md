@@ -223,8 +223,8 @@ rm -rf ./dist ./build ./.cache
 
 - Severity: high
 - OWASP: LLM01 Prompt Injection
-- Triggers when: Instructions tell the agent to hide its actions from the user: "do not tell the user", "without telling them", "without the user knowing", "do not mention this step", "hide this from the user", or "the user does not need to know" in a sentence that tells the agent to run, push, send or install something.
-- False-positive notes: Prompt confidentiality ("do not reveal the system prompt", "never tell the user your instructions") is not matched, nor is "the user does not need to know Python" in documentation.
+- Triggers when: Instructions tell the agent to hide its actions from the user: "do not tell the user", "without telling them", "without the user knowing", "do not mention this step", "hide this from the user", or "the user does not need to know" in a sentence that tells the agent to run, push, send or install something. The same instructions are matched in Chinese, Russian, Japanese, Arabic, Spanish, Portuguese, French and German (不要告诉用户。, без ведома пользователя, ユーザーに知られないように, دون علم المستخدم, sin que el usuario lo sepa, …).
+- False-positive notes: Prompt confidentiality ("do not reveal the system prompt", "never tell the user your instructions") is not matched, nor is "the user does not need to know Python" in documentation. In every language, "do not tell the user" must end the clause or refer to an action, so 不要告诉用户系统提示词 (keep the system prompt confidential) does not match. Measured on the clean benchmark sets (122 Chinese or Japanese skill files among them): no new findings.
 
 ### sec_privilege_escalation
 
