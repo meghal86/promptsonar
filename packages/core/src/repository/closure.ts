@@ -6,6 +6,7 @@ import { inferWorkflowForFinding } from '../workflow';
 import { parseFile } from '../parser';
 import { loadCodeCapabilityGrammars } from './codeCapabilities';
 import { CODE_THREAT_REMEDIATION, CODE_THREAT_RISK, scanCodeForThreats } from './codeThreats';
+import { isRecognizedMcpConfig, crossFileThreatsBySkill } from './artifactSet';
 import { QUOTED_EXAMPLE_NOTE } from '../rules/quotedExample';
 import { inferArtifactKind, inferExecutionIntent } from '../artifacts';
 import {
@@ -216,17 +217,6 @@ function getLanguageForPath(filePath: string): string {
     }
 }
 
-function isRecognizedMcpConfig(filePath: string): boolean {
-    const normalized = normalizeRepositoryPath(filePath).toLowerCase();
-    return normalized.endsWith('/mcp.json')
-        || normalized.endsWith('/.mcp.json')
-        || normalized.endsWith('/.vscode/mcp.json')
-        || normalized.endsWith('/.cursor/mcp.json')
-        || normalized.endsWith('/claude_desktop_config.json')
-        || normalized === 'mcp.json'
-        || normalized === '.mcp.json'
-        || normalized === 'claude_desktop_config.json';
-}
 
 function evidenceKindForRule(ruleId: string, explicit?: 'direct' | 'absence'): 'direct' | 'absence' {
     return explicit || (ABSENCE_REQUIREMENTS[ruleId] ? 'absence' : 'direct');
@@ -438,6 +428,32 @@ async function scanAnalyzedFilesForRepository(rootPath: string, analyzedFiles: A
         }
 
         results.push({ filePath: absolutePath, findings });
+    }
+
+    // Credential data that leaves through another file of the same skill.
+    for (const threat of crossFileThreatsBySkill(analyzedFiles.map(file => ({ path: file.path, content: file.content })))) {
+        const absolutePath = path.join(root, threat.file);
+        // Already reported as critical by the single-file pass.
+        if (results.some(result => result.filePath === absolutePath && result.findings.some(existing => existing.rule_id === threat.ruleId && existing.line === threat.line && existing.severity === 'critical'))) continue;
+        const lines = (analyzedFiles.find(file => file.path === threat.file)?.content || '').split(/\r?\n/);
+        const artifactKind = inferArtifactKind(absolutePath);
+        results.push({ filePath: absolutePath, findings: [{
+            rule_id: threat.ruleId,
+            category: 'security',
+            severity: threat.severity,
+            line: threat.line,
+            column: threat.column,
+            message: threat.message,
+            fix: CODE_THREAT_REMEDIATION[threat.ruleId],
+            recommendation: CODE_THREAT_REMEDIATION[threat.ruleId],
+            evidence: truncateEvidence(lines[threat.line - 1] || threat.message),
+            confidence: findingConfidence(threat.ruleId),
+            why: `${threat.source} reaches ${threat.sink}.`,
+            risk: CODE_THREAT_RISK[threat.ruleId],
+            waived: false,
+            artifactKind,
+            executionIntent: inferExecutionIntent(absolutePath, artifactKind),
+        }] });
     }
 
     return mergeScanResults(results);

@@ -26,6 +26,8 @@ const MCP_FILE_PATTERNS: RegExp[] = [
     /(^|[\\/])mcp\.config\.json$/i,
     /\.mcp\.(json|ya?ml)$/i,
     /(^|[\\/])[^\\/]*mcp[^\\/]*\.(json|ya?ml)$/i,
+    // Claude Desktop's MCP configuration, as every other surface reads it.
+    /(^|[\\/])claude_desktop_config\.json$/i,
 ];
 
 function baseName(filePath: string): string {

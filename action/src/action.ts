@@ -6,6 +6,7 @@ import {
     analyzeRepositoryExecution,
     loadCodeCapabilityGrammars,
     auditMcpConfig,
+    isRecognizedMcpConfig,
     buildPrReviewSummaryMarkdown,
     computeWorkflowDiff,
     evaluatePrReviewGates,
@@ -71,14 +72,6 @@ function isPromptLikeFile(filePath: string): boolean {
     return false;
 }
 
-function isRecognizedMcpConfig(filePath: string): boolean {
-    const normalized = filePath.replace(/\\/g, '/').toLowerCase();
-    return normalized.endsWith('/mcp.json')
-        || normalized.endsWith('/.vscode/mcp.json')
-        || normalized.endsWith('/claude_desktop_config.json')
-        || normalized === 'mcp.json'
-        || normalized === 'claude_desktop_config.json';
-}
 
 async function githubRequestJson(args: { url: string; token: string; method?: string; body?: any }): Promise<any> {
     const response = await fetch(args.url, {

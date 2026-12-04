@@ -33,6 +33,8 @@ describe('prompt file detection (Feature 1)', () => {
         expect(isMcpConfigFile('mcp.config.json')).toBe(true);
         expect(isMcpConfigFile('file:///proj/.cursor/mcp.json')).toBe(true);
         expect(isMcpConfigFile('project.mcp.json')).toBe(true);
+        // Claude Desktop's config, which the CLI, Action and web scanners audit.
+        expect(isMcpConfigFile('/Users/u/Library/Application Support/Claude/claude_desktop_config.json')).toBe(true);
         expect(isMcpConfigFile('package.json')).toBe(false);
     });
 

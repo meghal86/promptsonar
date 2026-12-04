@@ -6,6 +6,7 @@ examples/cases/**
 examples/vulnerable-prompts/**
 examples/**
 tests/fixtures/**
+packages/core/test/fixtures/parity/**
 tests/golden/**
 tests/sample-repos/**
 benchmarks/**

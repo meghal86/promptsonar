@@ -20,7 +20,9 @@ import {
     normalizeMcpFindingContextual,
     scanContentForSecrets,
     scanCodeForThreats,
-    crossFileThreats,
+    crossFileThreatsBySkill,
+    isRecognizedMcpConfig,
+    CROSS_FILE_EXTENSIONS,
     QUOTED_EXAMPLE_NOTE,
     CODE_THREAT_REMEDIATION,
     CODE_THREAT_RISK,
@@ -620,17 +622,6 @@ const SUPPORTED_MARKDOWN_PROMPT_FILES = new Set([
 // Default ignores cover dependency, build, cache, and binary artifacts only.
 // User content directories (docs/, tests/, examples/) are scanned by default;
 // repo-specific exclusions belong in that repository's .promptsonarignore.
-const CROSS_FILE_EXTENSIONS = new Set(['.py', '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.sh', '.bash', '.zsh']);
-
-/** The nearest folder holding a SKILL.md (up to the scan root), else the scan root. */
-function skillRootOf(filePath: string, scanRoot: string): string {
-    for (let dir = path.dirname(filePath); dir.startsWith(scanRoot); dir = path.dirname(dir)) {
-        if (fs.existsSync(path.join(dir, 'SKILL.md'))) return dir;
-        if (dir === scanRoot || dir === path.dirname(dir)) break;
-    }
-    return scanRoot;
-}
-
 // Content under review gets no say in what is skipped.
 const UNTRUSTED_IGNORE_PATTERNS = ['**/node_modules/**', '**/.git/**'];
 
@@ -720,17 +711,6 @@ function getLanguageForExt(ext: string): string {
     }
 }
 
-function isRecognizedMcpConfig(filePath: string): boolean {
-    const normalized = filePath.replace(/\\/g, '/').toLowerCase();
-    return normalized.endsWith('/mcp.json')
-        || normalized.endsWith('/.mcp.json')
-        || normalized.endsWith('/.vscode/mcp.json')
-        || normalized.endsWith('/.cursor/mcp.json')
-        || normalized.endsWith('/claude_desktop_config.json')
-        || normalized === 'mcp.json'
-        || normalized === '.mcp.json'
-        || normalized === 'claude_desktop_config.json';
-}
 
 async function collectCandidateFiles(resolvedPath: string, ignore: string[]): Promise<string[]> {
     const patterns = SUPPORTED_EXTENSIONS.map(ext => `**/*${ext}`);
@@ -1278,23 +1258,16 @@ export async function scanFiles(targetPath: string, options: {
 
     // Credential data that leaves through another file of the same skill (or,
     // outside skills, of the scanned folder).
-    const groups = new Map<string, Array<{ path: string; content: string }>>();
-    for (const candidate of crossFileCandidates) {
-        const key = skillRootOf(candidate.path, scanRoot);
-        groups.set(key, [...(groups.get(key) || []), candidate]);
-    }
-    for (const [groupRoot, group] of groups) {
-        if (group.length < 2) continue;
-        // Paths relative to the skill folder, so messages name scripts/creds.py.
-        const relative = group.map(file => ({ path: path.relative(groupRoot, file.path), content: file.content }));
-        for (const found of crossFileThreats(relative)) {
-            const threat = { ...found, file: path.join(groupRoot, found.file) };
+    {
+        const isSkillRoot = (dir: string) => fs.existsSync(path.join(dir, 'SKILL.md'));
+        for (const found of crossFileThreatsBySkill(crossFileCandidates, { root: scanRoot.replace(/\\/g, '/'), isSkillRoot })) {
+            const threat = found;
             if (isFindingSuppressed(threat.ruleId, threat.file, activeSuppressions)) continue;
             const artifactKind = artifactKindForPath(threat.file);
             const executionIntent = inferExecutionIntent(threat.file, artifactKind);
             const severity = displayedSeverityForArtifact(threat.severity, 'security', artifactKind, executionIntent);
             const recommendation = CODE_THREAT_REMEDIATION[threat.ruleId];
-            const lines = (group.find(file => file.path === threat.file)?.content || '').split(/\r?\n/);
+            const lines = (crossFileCandidates.find(file => file.path === found.file)?.content || '').split(/\r?\n/);
             const finding: ScanFinding = {
                 rule_id: threat.ruleId, category: 'security', severity,
                 ...severityContext(threat.severity, severity, artifactKind, executionIntent),

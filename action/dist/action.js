@@ -68154,6 +68154,99 @@ var require_codeThreats = __commonJS({
   }
 });
 
+// ../packages/core/dist/repository/artifactSet.js
+var require_artifactSet = __commonJS({
+  "../packages/core/dist/repository/artifactSet.js"(exports2) {
+    "use strict";
+    var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o, m, k, k2) {
+      if (k2 === void 0) k2 = k;
+      var desc = Object.getOwnPropertyDescriptor(m, k);
+      if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+        desc = { enumerable: true, get: function() {
+          return m[k];
+        } };
+      }
+      Object.defineProperty(o, k2, desc);
+    }) : (function(o, m, k, k2) {
+      if (k2 === void 0) k2 = k;
+      o[k2] = m[k];
+    }));
+    var __setModuleDefault = exports2 && exports2.__setModuleDefault || (Object.create ? (function(o, v) {
+      Object.defineProperty(o, "default", { enumerable: true, value: v });
+    }) : function(o, v) {
+      o["default"] = v;
+    });
+    var __importStar = exports2 && exports2.__importStar || /* @__PURE__ */ (function() {
+      var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function(o2) {
+          var ar = [];
+          for (var k in o2) if (Object.prototype.hasOwnProperty.call(o2, k)) ar[ar.length] = k;
+          return ar;
+        };
+        return ownKeys(o);
+      };
+      return function(mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) {
+          for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        }
+        __setModuleDefault(result, mod);
+        return result;
+      };
+    })();
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.CROSS_FILE_EXTENSIONS = void 0;
+    exports2.isRecognizedMcpConfig = isRecognizedMcpConfig3;
+    exports2.crossFileThreatsBySkill = crossFileThreatsBySkill2;
+    var path6 = __importStar(require("path"));
+    var codeThreats_1 = require_codeThreats();
+    function isRecognizedMcpConfig3(filePath) {
+      const normalized = filePath.replace(/\\/g, "/").toLowerCase();
+      return normalized.endsWith("/mcp.json") || normalized.endsWith("/.mcp.json") || normalized.endsWith("/claude_desktop_config.json") || normalized === "mcp.json" || normalized === ".mcp.json" || normalized === "claude_desktop_config.json";
+    }
+    exports2.CROSS_FILE_EXTENSIONS = /* @__PURE__ */ new Set([".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".sh", ".bash", ".zsh"]);
+    function crossFileThreatsBySkill2(files, options = {}) {
+      const normalize2 = (p) => p.replace(/\\/g, "/");
+      const given = new Set(files.map((file) => normalize2(file.path)));
+      const isSkillRoot = options.isSkillRoot || ((dir2) => given.has(dir2 === "." || dir2 === "" ? "SKILL.md" : `${dir2}/SKILL.md`));
+      const root = options.root !== void 0 ? normalize2(options.root) : "";
+      const skillRootOf = (filePath) => {
+        let dir2 = path6.posix.dirname(normalize2(filePath));
+        for (; ; ) {
+          if (root && !(dir2 === root || dir2.startsWith(`${root}/`)))
+            break;
+          if (isSkillRoot(dir2))
+            return dir2;
+          const parent2 = path6.posix.dirname(dir2);
+          if (dir2 === root || parent2 === dir2)
+            break;
+          dir2 = parent2;
+        }
+        return root;
+      };
+      const groups = /* @__PURE__ */ new Map();
+      for (const file of files) {
+        if (!exports2.CROSS_FILE_EXTENSIONS.has(path6.extname(file.path).toLowerCase()))
+          continue;
+        const key = skillRootOf(file.path);
+        groups.set(key, [...groups.get(key) || [], file]);
+      }
+      const threats = [];
+      for (const [groupRoot, group] of groups) {
+        if (group.length < 2)
+          continue;
+        const relativeOf = (p) => groupRoot && groupRoot !== "." ? path6.posix.relative(groupRoot, normalize2(p)) : normalize2(p);
+        const byRelative = new Map(group.map((file) => [relativeOf(file.path), file.path]));
+        for (const found of (0, codeThreats_1.crossFileThreats)(group.map((file) => ({ path: relativeOf(file.path), content: file.content })))) {
+          threats.push({ ...found, file: byRelative.get(found.file) || found.file });
+        }
+      }
+      return threats;
+    }
+  }
+});
+
 // ../packages/core/dist/repository/closure.js
 var require_closure = __commonJS({
   "../packages/core/dist/repository/closure.js"(exports2) {
@@ -68204,6 +68297,7 @@ var require_closure = __commonJS({
     var parser_1 = require_parser();
     var codeCapabilities_1 = require_codeCapabilities();
     var codeThreats_1 = require_codeThreats();
+    var artifactSet_1 = require_artifactSet();
     var quotedExample_1 = require_quotedExample();
     var artifacts_1 = require_artifacts();
     var analyzer_1 = require_analyzer2();
@@ -68327,10 +68421,6 @@ var require_closure = __commonJS({
           return "";
       }
     }
-    function isRecognizedMcpConfig3(filePath) {
-      const normalized = normalizeRepositoryPath(filePath).toLowerCase();
-      return normalized.endsWith("/mcp.json") || normalized.endsWith("/.mcp.json") || normalized.endsWith("/.vscode/mcp.json") || normalized.endsWith("/.cursor/mcp.json") || normalized.endsWith("/claude_desktop_config.json") || normalized === "mcp.json" || normalized === ".mcp.json" || normalized === "claude_desktop_config.json";
-    }
     function evidenceKindForRule(ruleId, explicit) {
       return explicit || (ABSENCE_REQUIREMENTS[ruleId] ? "absence" : "direct");
     }
@@ -68391,7 +68481,7 @@ var require_closure = __commonJS({
         const content = file.content;
         const findings = [];
         const language = getLanguageForPath(file.path);
-        if (isRecognizedMcpConfig3(file.path)) {
+        if ((0, artifactSet_1.isRecognizedMcpConfig)(file.path)) {
           const mcp = (0, mcp_1.auditMcpConfig)(absolutePath, content);
           findings.push(...mcp.findings.map((finding) => ({
             rule_id: finding.rule_id,
@@ -68517,6 +68607,30 @@ var require_closure = __commonJS({
           });
         }
         results.push({ filePath: absolutePath, findings });
+      }
+      for (const threat of (0, artifactSet_1.crossFileThreatsBySkill)(analyzedFiles.map((file) => ({ path: file.path, content: file.content })))) {
+        const absolutePath = path6.join(root, threat.file);
+        if (results.some((result) => result.filePath === absolutePath && result.findings.some((existing) => existing.rule_id === threat.ruleId && existing.line === threat.line && existing.severity === "critical")))
+          continue;
+        const lines = (analyzedFiles.find((file) => file.path === threat.file)?.content || "").split(/\r?\n/);
+        const artifactKind = (0, artifacts_1.inferArtifactKind)(absolutePath);
+        results.push({ filePath: absolutePath, findings: [{
+          rule_id: threat.ruleId,
+          category: "security",
+          severity: threat.severity,
+          line: threat.line,
+          column: threat.column,
+          message: threat.message,
+          fix: codeThreats_1.CODE_THREAT_REMEDIATION[threat.ruleId],
+          recommendation: codeThreats_1.CODE_THREAT_REMEDIATION[threat.ruleId],
+          evidence: truncateEvidence(lines[threat.line - 1] || threat.message),
+          confidence: (0, rules_1.findingConfidence)(threat.ruleId),
+          why: `${threat.source} reaches ${threat.sink}.`,
+          risk: codeThreats_1.CODE_THREAT_RISK[threat.ruleId],
+          waived: false,
+          artifactKind,
+          executionIntent: (0, artifacts_1.inferExecutionIntent)(absolutePath, artifactKind)
+        }] });
       }
       return mergeScanResults(results);
     }
@@ -68786,9 +68900,13 @@ var require_evaluateText = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.evaluateTextWithThreats = evaluateTextWithThreats;
+    exports2.evaluateArtifactText = evaluateArtifactText;
+    exports2.crossFileFindings = crossFileFindings;
     var rules_1 = require_rules();
     var quotedExample_1 = require_quotedExample();
     var codeThreats_1 = require_codeThreats();
+    var mcp_1 = require_mcp();
+    var artifactSet_1 = require_artifactSet();
     var THREAT_SINKS = {
       sec_remote_code_execution: ["shell_execution", "network_access"],
       sec_credential_exfiltration: ["credential_store", "network_access"],
@@ -68838,8 +68956,16 @@ var require_evaluateText = __commonJS({
     }
     function evaluateTextWithThreats(text, options = {}) {
       const evaluation = (0, rules_1.evaluatePrompt)({ text, context: { filePath: options.filePath || "prompt.md" } });
+      const threats = (0, codeThreats_1.scanCodeForThreats)(options.threatPath || "SKILL.md", text).map((threat) => threatToFinding(threat, text));
+      if (threats.length === 0)
+        return evaluation;
+      const findings = [...threats, ...evaluation.findings];
+      const { score, status } = (0, rules_1.scoreFindings)(findings);
+      return { score: Math.min(score, evaluation.score), status: status === "fail" || evaluation.status === "fail" ? "fail" : status, findings };
+    }
+    function threatToFinding(threat, text) {
       const lines = text.split(/\r?\n/);
-      const threats = (0, codeThreats_1.scanCodeForThreats)(options.threatPath || "SKILL.md", text).map((threat) => ({
+      return {
         rule_id: threat.ruleId,
         category: "security",
         severity: threat.severity,
@@ -68849,12 +68975,33 @@ var require_evaluateText = __commonJS({
         ...threat.quotedExample ? { severityNote: quotedExample_1.QUOTED_EXAMPLE_NOTE } : {},
         ...threatWorkflow(threat) ? { workflow: threatWorkflow(threat) } : {},
         line: threat.line
+      };
+    }
+    function evaluateArtifactText(text, filePath) {
+      if ((0, artifactSet_1.isRecognizedMcpConfig)(filePath)) {
+        const mcp = (0, mcp_1.auditMcpConfig)(filePath, text);
+        if (mcp.findings.length > 0) {
+          const findings = mcp.findings.map((finding) => ({
+            rule_id: finding.rule_id,
+            category: "security",
+            severity: finding.severity,
+            explanation: finding.message,
+            suggested_fix: finding.fix,
+            matchedText: finding.evidence || finding.path,
+            line: finding.line || 1,
+            ...finding.workflow ? { workflow: finding.workflow } : {}
+          }));
+          const { score, status } = (0, rules_1.scoreFindings)(findings);
+          return { score, status, findings };
+        }
+      }
+      return evaluateTextWithThreats(text, { filePath, threatPath: filePath });
+    }
+    function crossFileFindings(files) {
+      return (0, artifactSet_1.crossFileThreatsBySkill)(files).map((threat) => ({
+        ...threatToFinding(threat, files.find((file) => file.path === threat.file)?.content || ""),
+        file: threat.file
       }));
-      if (threats.length === 0)
-        return evaluation;
-      const findings = [...threats, ...evaluation.findings];
-      const { score, status } = (0, rules_1.scoreFindings)(findings);
-      return { score: Math.min(score, evaluation.score), status: status === "fail" || evaluation.status === "fail" ? "fail" : status, findings };
     }
   }
 });
@@ -68880,7 +69027,7 @@ var require_repository = __commonJS({
       for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports3, p)) __createBinding(exports3, m, p);
     };
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.evaluateTextWithThreats = exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = exports2.crossFileThreats = exports2.scanCodeForThreats = exports2.loadCodeCapabilityGrammars = exports2.analyzeCodeCapabilities = void 0;
+    exports2.CROSS_FILE_EXTENSIONS = exports2.crossFileThreatsBySkill = exports2.isRecognizedMcpConfig = exports2.crossFileFindings = exports2.evaluateArtifactText = exports2.evaluateTextWithThreats = exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = exports2.crossFileThreats = exports2.scanCodeForThreats = exports2.loadCodeCapabilityGrammars = exports2.analyzeCodeCapabilities = void 0;
     __exportStar(require_types6(), exports2);
     __exportStar(require_confidence2(), exports2);
     __exportStar(require_analyzer2(), exports2);
@@ -68916,6 +69063,22 @@ var require_repository = __commonJS({
     var evaluateText_1 = require_evaluateText();
     Object.defineProperty(exports2, "evaluateTextWithThreats", { enumerable: true, get: function() {
       return evaluateText_1.evaluateTextWithThreats;
+    } });
+    Object.defineProperty(exports2, "evaluateArtifactText", { enumerable: true, get: function() {
+      return evaluateText_1.evaluateArtifactText;
+    } });
+    Object.defineProperty(exports2, "crossFileFindings", { enumerable: true, get: function() {
+      return evaluateText_1.crossFileFindings;
+    } });
+    var artifactSet_1 = require_artifactSet();
+    Object.defineProperty(exports2, "isRecognizedMcpConfig", { enumerable: true, get: function() {
+      return artifactSet_1.isRecognizedMcpConfig;
+    } });
+    Object.defineProperty(exports2, "crossFileThreatsBySkill", { enumerable: true, get: function() {
+      return artifactSet_1.crossFileThreatsBySkill;
+    } });
+    Object.defineProperty(exports2, "CROSS_FILE_EXTENSIONS", { enumerable: true, get: function() {
+      return artifactSet_1.CROSS_FILE_EXTENSIONS;
     } });
   }
 });
@@ -151227,10 +151390,6 @@ function isInlineSuppressed(ruleId, promptStartLine, inlineSuppressions) {
   const normalizedRule = (0, import_core2.normalizeRuleId)(ruleId) || ruleId;
   return Boolean(inlineSuppressions.get(promptStartLine)?.has(normalizedRule));
 }
-function isRecognizedMcpConfig(filePath) {
-  const normalized = filePath.replace(/\\/g, "/").toLowerCase();
-  return normalized.endsWith("/mcp.json") || normalized.endsWith("/.mcp.json") || normalized === ".mcp.json" || normalized.endsWith("/.vscode/mcp.json") || normalized.endsWith("/claude_desktop_config.json") || normalized === "mcp.json" || normalized === "claude_desktop_config.json";
-}
 function scoreFromFindings(findings) {
   return Math.max(0, 100 - findings.reduce((total, finding) => total + getPenaltyForSeverity(finding.severity), 0));
 }
@@ -151389,33 +151548,40 @@ var DEFAULT_IGNORE_PATTERNS = [
 ];
 var MAX_FILE_SIZE_BYTES = 1024 * 1024;
 var SCRIPT_ONLY_EXTENSIONS = /* @__PURE__ */ new Set([".sh", ".bash"]);
-function codeThreatResult(filePath, content, activeSuppressions, inlineSuppressions) {
+function threatFinding(threat, content, waiver) {
   const lines = content.split(/\r?\n/);
+  const recommendation = import_core2.CODE_THREAT_REMEDIATION[threat.ruleId];
+  return {
+    rule_id: threat.ruleId,
+    category: "security",
+    severity: threat.severity,
+    line: threat.line,
+    column: threat.column,
+    message: threat.message,
+    fix: recommendation,
+    owasp_ref: (0, import_core2.owaspRefForRule)(threat.ruleId),
+    owasp: (0, import_core2.owaspRefForRule)(threat.ruleId),
+    recommendation,
+    evidence: (lines[threat.line - 1] || "").trim().slice(0, 220),
+    confidence: (0, import_core2.findingConfidence)(threat.ruleId),
+    docs_url: getRuleDocsUrl(threat.ruleId),
+    why: `${threat.source} reaches ${threat.sink}.`,
+    risk: getRiskExplanation(threat.ruleId),
+    waived: Boolean(waiver?.waived),
+    suppression_reason: waiver?.reason,
+    suppression_source: waiver?.source,
+    ...threat.quotedExample ? { severity_note: import_core2.QUOTED_EXAMPLE_NOTE } : {}
+  };
+}
+function codeThreatResult(filePath, content, activeSuppressions, inlineSuppressions) {
   const findings = (0, import_core2.scanCodeForThreats)(filePath, content).map((threat) => {
     const suppression = (0, import_core2.isFindingSuppressed)(threat.ruleId, filePath, activeSuppressions);
     const inlineSuppressed = isInlineSuppressed(threat.ruleId, threat.line, inlineSuppressions);
-    const recommendation = import_core2.CODE_THREAT_REMEDIATION[threat.ruleId];
-    return {
-      rule_id: threat.ruleId,
-      category: "security",
-      severity: threat.severity,
-      line: threat.line,
-      column: threat.column,
-      message: threat.message,
-      fix: recommendation,
-      owasp_ref: (0, import_core2.owaspRefForRule)(threat.ruleId),
-      owasp: (0, import_core2.owaspRefForRule)(threat.ruleId),
-      recommendation,
-      evidence: (lines[threat.line - 1] || "").trim().slice(0, 220),
-      confidence: (0, import_core2.findingConfidence)(threat.ruleId),
-      docs_url: getRuleDocsUrl(threat.ruleId),
-      why: `${threat.source} reaches ${threat.sink}.`,
-      risk: getRiskExplanation(threat.ruleId),
+    return threatFinding(threat, content, {
       waived: Boolean(suppression || inlineSuppressed),
-      suppression_reason: suppression?.reason || (inlineSuppressed ? "Inline promptsonar-ignore comment" : void 0),
-      suppression_source: suppression?.source || (inlineSuppressed ? "inline" : void 0),
-      ...threat.quotedExample ? { severity_note: import_core2.QUOTED_EXAMPLE_NOTE } : {}
-    };
+      reason: suppression?.reason || (inlineSuppressed ? "Inline promptsonar-ignore comment" : void 0),
+      source: suppression?.source || (inlineSuppressed ? "inline" : void 0)
+    });
   });
   if (findings.length === 0) return void 0;
   return {
@@ -151461,6 +151627,7 @@ async function scanFiles(targetPath, options) {
   }
   const resolvedPath = path.resolve(targetPath);
   let files = [];
+  const crossFileCandidates = [];
   if (fs4.statSync(resolvedPath).isDirectory()) {
     const patterns = SUPPORTED_EXTENSIONS.map((ext) => `**/*${ext}`);
     files = await (0, import_fast_glob.default)(patterns, {
@@ -151493,8 +151660,9 @@ async function scanFiles(targetPath, options) {
     const ext = path.extname(filePath).toLowerCase();
     const language = getLanguageForExt(ext);
     const inlineSuppressions = extractInlineSuppressions(content);
+    if (import_core2.CROSS_FILE_EXTENSIONS.has(ext)) crossFileCandidates.push({ path: filePath, content });
     try {
-      if (isRecognizedMcpConfig(filePath)) {
+      if ((0, import_core2.isRecognizedMcpConfig)(filePath)) {
         const mcpResult = (0, import_core2.auditMcpConfig)(filePath, content);
         if (mcpResult.findings.length > 0) {
           const scanFindings = mcpResult.findings.map((finding) => mapMcpFinding(finding, filePath));
@@ -151570,6 +151738,22 @@ async function scanFiles(targetPath, options) {
       }
     }
   }
+  const scanRoot = fs4.statSync(resolvedPath).isDirectory() ? resolvedPath : path.dirname(resolvedPath);
+  const isSkillRoot = (dir2) => fs4.existsSync(path.join(dir2, "SKILL.md"));
+  for (const threat of (0, import_core2.crossFileThreatsBySkill)(crossFileCandidates, { root: scanRoot.replace(/\\/g, "/"), isSkillRoot })) {
+    if ((0, import_core2.isFindingSuppressed)(threat.ruleId, threat.file, activeSuppressions)) continue;
+    if (results.some((result) => result.filePath === threat.file && result.findings.some((f) => f.rule_id === threat.ruleId && f.line === threat.line && f.severity === "critical"))) continue;
+    const content = crossFileCandidates.find((file) => file.path === threat.file)?.content || "";
+    const finding = threatFinding(threat, content);
+    results.push({
+      filePath: threat.file,
+      overall_score: scoreFromFindings([finding]),
+      status: statusFromFindings([finding]),
+      pillar_scores: computePillarScores([finding]),
+      findings_count: 1,
+      findings: [finding]
+    });
+  }
   return results;
 }
 async function scanFileContent(filePath, content, options) {
@@ -151584,7 +151768,7 @@ async function scanFileContent(filePath, content, options) {
   const language = getLanguageForExt(ext);
   const inlineSuppressions = extractInlineSuppressions(content);
   try {
-    if (isRecognizedMcpConfig(filePath)) {
+    if ((0, import_core2.isRecognizedMcpConfig)(filePath)) {
       const mcpResult = (0, import_core2.auditMcpConfig)(filePath, content);
       if (mcpResult.findings.length > 0) {
         const scanFindings = mcpResult.findings.map((finding) => mapMcpFinding(finding, filePath));
@@ -151742,10 +151926,6 @@ function isPromptLikeFile(filePath) {
   if (lower.endsWith("/mcp.json") || lower === "mcp.json") return true;
   if (lower.endsWith("claude_desktop_config.json")) return true;
   return false;
-}
-function isRecognizedMcpConfig2(filePath) {
-  const normalized = filePath.replace(/\\/g, "/").toLowerCase();
-  return normalized.endsWith("/mcp.json") || normalized.endsWith("/.vscode/mcp.json") || normalized.endsWith("/claude_desktop_config.json") || normalized === "mcp.json" || normalized === "claude_desktop_config.json";
 }
 async function githubRequestJson(args2) {
   const response = await fetch(args2.url, {
@@ -151950,7 +152130,7 @@ async function run2() {
         const abs = path5.join(workspace, file.filename);
         if (!fs10.existsSync(abs) || fs10.statSync(abs).isDirectory()) continue;
         const content = fs10.readFileSync(abs, "utf-8");
-        if (isRecognizedMcpConfig2(file.filename)) {
+        if ((0, import_core13.isRecognizedMcpConfig)(file.filename)) {
           const mcp = (0, import_core13.auditMcpConfig)(file.filename, content);
           if (typeof mcp.risk_score === "number") {
             maxMcpRiskScore = maxMcpRiskScore === void 0 ? mcp.risk_score : Math.max(maxMcpRiskScore, mcp.risk_score);

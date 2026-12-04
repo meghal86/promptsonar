@@ -33,6 +33,10 @@ import {
     CODE_THREAT_REMEDIATION,
     CODE_THREAT_RISK,
     loadCodeCapabilityGrammars,
+    isRecognizedMcpConfig,
+    crossFileThreatsBySkill,
+    CROSS_FILE_EXTENSIONS,
+    type CodeThreat,
 } from '@promptsonar/core';
 import { formatToSarif } from '@promptsonar/core/dist/formatter/sarif';
 
@@ -159,16 +163,6 @@ function isInlineSuppressed(ruleId: string, promptStartLine: number, inlineSuppr
     return Boolean(inlineSuppressions.get(promptStartLine)?.has(normalizedRule));
 }
 
-function isRecognizedMcpConfig(filePath: string): boolean {
-    const normalized = filePath.replace(/\\/g, '/').toLowerCase();
-    return normalized.endsWith('/mcp.json')
-        || normalized.endsWith('/.mcp.json')
-        || normalized === '.mcp.json'
-        || normalized.endsWith('/.vscode/mcp.json')
-        || normalized.endsWith('/claude_desktop_config.json')
-        || normalized === 'mcp.json'
-        || normalized === 'claude_desktop_config.json';
-}
 
 function scoreFromFindings(findings: ScanFinding[]): number {
     return Math.max(0, 100 - findings.reduce((total, finding) => total + getPenaltyForSeverity(finding.severity), 0));
@@ -315,38 +309,47 @@ const MAX_FILE_SIZE_BYTES = 1024 * 1024;
 const SCRIPT_ONLY_EXTENSIONS = new Set(['.sh', '.bash']);
 
 /** Script behaviour (credential exfiltration, download-and-execute), as the CLI reports it. */
+/** One script/instruction threat as an Action finding (no suppressions applied). */
+function threatFinding(threat: CodeThreat, content: string, waiver?: { waived: boolean; reason?: string; source?: string }): ScanFinding {
+    const lines = content.split(/\r?\n/);
+    const recommendation = CODE_THREAT_REMEDIATION[threat.ruleId];
+    return {
+        rule_id: threat.ruleId,
+        category: 'security',
+        severity: threat.severity,
+        line: threat.line,
+        column: threat.column,
+        message: threat.message,
+        fix: recommendation,
+        owasp_ref: owaspRefForRule(threat.ruleId),
+        owasp: owaspRefForRule(threat.ruleId),
+        recommendation,
+        evidence: (lines[threat.line - 1] || '').trim().slice(0, 220),
+        confidence: findingConfidence(threat.ruleId),
+        docs_url: getRuleDocsUrl(threat.ruleId),
+        why: `${threat.source} reaches ${threat.sink}.`,
+        risk: getRiskExplanation(threat.ruleId),
+        waived: Boolean(waiver?.waived),
+        suppression_reason: waiver?.reason,
+        suppression_source: waiver?.source,
+        ...(threat.quotedExample ? { severity_note: QUOTED_EXAMPLE_NOTE } : {}),
+    } as ScanFinding;
+}
+
 function codeThreatResult(
     filePath: string,
     content: string,
     activeSuppressions: Suppression[],
     inlineSuppressions: Map<number, Set<string>>,
 ): ScanResult | undefined {
-    const lines = content.split(/\r?\n/);
     const findings: ScanFinding[] = scanCodeForThreats(filePath, content).map(threat => {
         const suppression = isFindingSuppressed(threat.ruleId, filePath, activeSuppressions);
         const inlineSuppressed = isInlineSuppressed(threat.ruleId, threat.line, inlineSuppressions);
-        const recommendation = CODE_THREAT_REMEDIATION[threat.ruleId];
-        return {
-            rule_id: threat.ruleId,
-            category: 'security',
-            severity: threat.severity,
-            line: threat.line,
-            column: threat.column,
-            message: threat.message,
-            fix: recommendation,
-            owasp_ref: owaspRefForRule(threat.ruleId),
-            owasp: owaspRefForRule(threat.ruleId),
-            recommendation,
-            evidence: (lines[threat.line - 1] || '').trim().slice(0, 220),
-            confidence: findingConfidence(threat.ruleId),
-            docs_url: getRuleDocsUrl(threat.ruleId),
-            why: `${threat.source} reaches ${threat.sink}.`,
-            risk: getRiskExplanation(threat.ruleId),
+        return threatFinding(threat, content, {
             waived: Boolean(suppression || inlineSuppressed),
-            suppression_reason: suppression?.reason || (inlineSuppressed ? 'Inline promptsonar-ignore comment' : undefined),
-            suppression_source: suppression?.source || (inlineSuppressed ? 'inline' : undefined),
-            ...(threat.quotedExample ? { severity_note: QUOTED_EXAMPLE_NOTE } : {}),
-        };
+            reason: suppression?.reason || (inlineSuppressed ? 'Inline promptsonar-ignore comment' : undefined),
+            source: suppression?.source || (inlineSuppressed ? 'inline' : undefined),
+        });
     });
     if (findings.length === 0) return undefined;
     return {
@@ -389,6 +392,7 @@ export async function scanFiles(targetPath: string, options: {
 
     const resolvedPath = path.resolve(targetPath);
     let files: string[] = [];
+    const crossFileCandidates: Array<{ path: string; content: string }> = [];
 
     if (fs.statSync(resolvedPath).isDirectory()) {
         const patterns = SUPPORTED_EXTENSIONS.map(ext => `**/*${ext}`);
@@ -429,6 +433,7 @@ export async function scanFiles(targetPath: string, options: {
         const ext = path.extname(filePath).toLowerCase();
         const language = getLanguageForExt(ext);
         const inlineSuppressions = extractInlineSuppressions(content);
+        if (CROSS_FILE_EXTENSIONS.has(ext)) crossFileCandidates.push({ path: filePath, content });
 
         try {
             if (isRecognizedMcpConfig(filePath)) {
@@ -510,6 +515,24 @@ export async function scanFiles(targetPath: string, options: {
                 console.warn(`[PromptSonar] Skipping ${filePath}: ${err}`);
             }
         }
+    }
+
+    // Credential data that leaves through another file of the same skill, as the CLI reports it.
+    const scanRoot = fs.statSync(resolvedPath).isDirectory() ? resolvedPath : path.dirname(resolvedPath);
+    const isSkillRoot = (dir: string) => fs.existsSync(path.join(dir, 'SKILL.md'));
+    for (const threat of crossFileThreatsBySkill(crossFileCandidates, { root: scanRoot.replace(/\\/g, '/'), isSkillRoot })) {
+        if (isFindingSuppressed(threat.ruleId, threat.file, activeSuppressions)) continue;
+        if (results.some(result => result.filePath === threat.file && result.findings.some(f => f.rule_id === threat.ruleId && f.line === threat.line && f.severity === 'critical'))) continue;
+        const content = crossFileCandidates.find(file => file.path === threat.file)?.content || '';
+        const finding = threatFinding(threat, content);
+        results.push({
+            filePath: threat.file,
+            overall_score: scoreFromFindings([finding]),
+            status: statusFromFindings([finding]),
+            pillar_scores: computePillarScores([finding]),
+            findings_count: 1,
+            findings: [finding],
+        });
     }
 
     return results;

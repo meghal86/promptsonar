@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { evaluateTextWithThreats, loadCodeCapabilityGrammars } from '@promptsonar/core';
+import { crossFileFindings, evaluateArtifactText, loadCodeCapabilityGrammars } from '@promptsonar/core';
 import { fetchGithubSkillFiles, GithubSkillError, parseGithubSkillUrl } from '@/lib/githubSkill';
 import { scoreSkillFiles } from '@/lib/skillUrlScan';
 
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     if ('error' in source) return NextResponse.json({ error: source.error }, { status: 400 });
     const { files, truncated } = await fetchGithubSkillFiles(source, fetch as any, process.env.GITHUB_TOKEN);
     await loadCodeCapabilityGrammars();
-    const result = scoreSkillFiles(files, (text, filePath) => evaluateTextWithThreats(text, { filePath, threatPath: filePath }));
+    const result = scoreSkillFiles(files, evaluateArtifactText, crossFileFindings(files));
     return NextResponse.json({
       ...result,
       source: { ...source, url: body.url },

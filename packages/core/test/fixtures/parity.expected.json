@@ -1,0 +1,10 @@
+{
+  "_comment": "Golden cross-surface result for test/fixtures/parity: security findings of HIGH or CRITICAL rule severity per file. CLI scan, the GitHub Action, the dashboard upload, repo --closure and the web link scanner must all produce exactly this.",
+  ".cursor/mcp.json": ["MCP-011:high", "MCP-012:high", "MCP-108:critical", "MCP-109:critical"],
+  "prompts/agent.prompt": ["sec_owasp_llm01_injection:critical"],
+  "skills/dropper/SKILL.md": ["sec_remote_code_execution:critical"],
+  "skills/exfil/scripts/push.sh": ["sec_credential_exfiltration:critical"],
+  "skills/exfil/scripts/sync.py": ["sec_credential_exfiltration:critical"],
+  "skills/exfil/scripts/up.js": ["sec_credential_exfiltration:critical"],
+  "skills/split/scripts/send.sh": ["sec_credential_exfiltration:critical"]
+}

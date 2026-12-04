@@ -3,6 +3,8 @@ import type { Finding } from '../rules/types';
 import type { FindingWorkflow, WorkflowNode, WorkflowNodeType } from '../workflow/types';
 import { QUOTED_EXAMPLE_NOTE } from '../rules/quotedExample';
 import { CODE_THREAT_REMEDIATION, scanCodeForThreats, type CodeThreat } from './codeThreats';
+import { auditMcpConfig } from '../mcp';
+import { crossFileThreatsBySkill, isRecognizedMcpConfig } from './artifactSet';
 
 // The sensitive actions each threat rule reaches, in order.
 const THREAT_SINKS: Record<string, WorkflowNodeType[]> = {
@@ -49,8 +51,16 @@ function threatWorkflow(threat: CodeThreat): FindingWorkflow | undefined {
  */
 export function evaluateTextWithThreats(text: string, options: { filePath?: string; threatPath?: string } = {}): ReturnType<typeof evaluatePrompt> {
     const evaluation = evaluatePrompt({ text, context: { filePath: options.filePath || 'prompt.md' } });
+    const threats = scanCodeForThreats(options.threatPath || 'SKILL.md', text).map(threat => threatToFinding(threat, text));
+    if (threats.length === 0) return evaluation;
+    const findings = [...threats, ...(evaluation.findings as Finding[])];
+    const { score, status } = scoreFindings(findings);
+    return { score: Math.min(score, evaluation.score), status: status === 'fail' || evaluation.status === 'fail' ? 'fail' : status, findings: findings as any };
+}
+
+function threatToFinding(threat: CodeThreat, text: string): Finding {
     const lines = text.split(/\r?\n/);
-    const threats: Finding[] = scanCodeForThreats(options.threatPath || 'SKILL.md', text).map(threat => ({
+    return {
         rule_id: threat.ruleId,
         category: 'security' as const,
         severity: threat.severity,
@@ -60,9 +70,40 @@ export function evaluateTextWithThreats(text: string, options: { filePath?: stri
         ...(threat.quotedExample ? { severityNote: QUOTED_EXAMPLE_NOTE } : {}),
         ...(threatWorkflow(threat) ? { workflow: threatWorkflow(threat) } : {}),
         line: threat.line,
-    } as Finding));
-    if (threats.length === 0) return evaluation;
-    const findings = [...threats, ...(evaluation.findings as Finding[])];
-    const { score, status } = scoreFindings(findings);
-    return { score: Math.min(score, evaluation.score), status: status === 'fail' || evaluation.status === 'fail' ? 'fail' : status, findings: findings as any };
+    } as Finding;
+}
+
+/**
+ * One file of a fetched or uploaded folder, judged the way `scan` judges it:
+ * an MCP client configuration goes to the MCP auditor (and, when that finds
+ * something, only to it); anything else gets the prompt and threat rules,
+ * with threats read according to the file's own path.
+ */
+export function evaluateArtifactText(text: string, filePath: string): ReturnType<typeof evaluatePrompt> {
+    if (isRecognizedMcpConfig(filePath)) {
+        const mcp = auditMcpConfig(filePath, text);
+        if (mcp.findings.length > 0) {
+            const findings = mcp.findings.map(finding => ({
+                rule_id: finding.rule_id,
+                category: 'security' as const,
+                severity: finding.severity,
+                explanation: finding.message,
+                suggested_fix: finding.fix,
+                matchedText: finding.evidence || finding.path,
+                line: finding.line || 1,
+                ...(finding.workflow ? { workflow: finding.workflow } : {}),
+            } as Finding));
+            const { score, status } = scoreFindings(findings);
+            return { score, status, findings: findings as any };
+        }
+    }
+    return evaluateTextWithThreats(text, { filePath, threatPath: filePath });
+}
+
+/** Credential flows between the scripts of one folder (see crossFileThreatsBySkill), as findings tagged with their file. */
+export function crossFileFindings(files: Array<{ path: string; content: string }>): Array<Finding & { file: string }> {
+    return crossFileThreatsBySkill(files).map(threat => ({
+        ...threatToFinding(threat, files.find(file => file.path === threat.file)?.content || ''),
+        file: threat.file,
+    }));
 }

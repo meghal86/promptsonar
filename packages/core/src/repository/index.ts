@@ -23,4 +23,5 @@ export {
     type CodeThreat,
     type CodeThreatRuleId,
 } from './codeThreats';
-export { evaluateTextWithThreats } from './evaluateText';
+export { evaluateTextWithThreats, evaluateArtifactText, crossFileFindings } from './evaluateText';
+export { isRecognizedMcpConfig, crossFileThreatsBySkill, CROSS_FILE_EXTENSIONS } from './artifactSet';

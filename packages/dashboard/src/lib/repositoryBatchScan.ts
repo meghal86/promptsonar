@@ -6,6 +6,8 @@ import {
   evaluateRepositoryWithClosure,
   evaluatePrompt,
   scanCodeForThreats,
+  crossFileThreatsBySkill,
+  isRecognizedMcpConfig,
   findingConfidence,
   CODE_THREAT_REMEDIATION,
   CODE_THREAT_RISK,
@@ -137,20 +139,6 @@ function mapMcpFinding(finding: McpFinding): RepositoryScanFinding {
   };
 }
 
-function isMcpConfigPath(filePath: string): boolean {
-  const normalized = normalizeRelativePath(filePath).toLowerCase();
-  const basename = path.basename(normalized);
-  return normalized.endsWith('/mcp.json') ||
-    normalized.endsWith('/mcp.yaml') ||
-    normalized.endsWith('/mcp.yml') ||
-    normalized === 'mcp.json' ||
-    normalized === 'mcp.yaml' ||
-    normalized === 'mcp.yml' ||
-    normalized.endsWith('/.cursor/mcp.json') ||
-    normalized.endsWith('/.vscode/mcp.json') ||
-    basename === 'claude_desktop_config.json';
-}
-
 export function scanUploadedFiles(files: RepositoryUploadFile[]): RepositoryScanResult[] {
   const results: RepositoryScanResult[] = [];
   for (const file of files) {
@@ -158,9 +146,14 @@ export function scanUploadedFiles(files: RepositoryUploadFile[]): RepositoryScan
     const content = String(file.content || '');
     const findings: RepositoryScanFinding[] = [];
 
-    if (isMcpConfigPath(file.path)) {
+    // As in `scan`: an MCP configuration with findings is judged by the MCP auditor alone.
+    if (isRecognizedMcpConfig(file.path)) {
       try {
-        findings.push(...auditMcpConfig(filePath, content).findings.map(mapMcpFinding));
+        const mcpFindings = auditMcpConfig(filePath, content).findings.map(mapMcpFinding);
+        if (mcpFindings.length > 0) {
+          results.push({ filePath, findings: mcpFindings });
+          continue;
+        }
       } catch {
         // Fall through to generic prompt/instruction rules.
       }
@@ -198,6 +191,30 @@ export function scanUploadedFiles(files: RepositoryUploadFile[]): RepositoryScan
     if (findings.length > 0) {
       results.push({ filePath, findings });
     }
+  }
+  // Credential data read in one script and sent by another of the same skill.
+  for (const threat of crossFileThreatsBySkill(files.map(file => ({ path: normalizeRelativePath(file.path), content: String(file.content || '') })))) {
+    const filePath = path.join(REPORT_ROOT, threat.file);
+    let result = results.find(entry => entry.filePath === filePath);
+    if (result?.findings.some(f => f.rule_id === threat.ruleId && f.line === threat.line && f.severity === 'critical')) continue;
+    if (!result) { result = { filePath, findings: [] }; results.push(result); }
+    const lines = String(files.find(file => normalizeRelativePath(file.path) === threat.file)?.content || '').split(/\r?\n/);
+    result.findings.push({
+      rule_id: threat.ruleId,
+      category: 'security',
+      severity: threat.severity,
+      line: threat.line,
+      column: threat.column,
+      message: threat.message,
+      fix: CODE_THREAT_REMEDIATION[threat.ruleId],
+      recommendation: CODE_THREAT_REMEDIATION[threat.ruleId],
+      evidence: (lines[threat.line - 1] || '').trim().slice(0, 220),
+      evidenceKind: 'direct',
+      confidence: findingConfidence(threat.ruleId),
+      why: `${threat.source} reaches ${threat.sink}.`,
+      risk: CODE_THREAT_RISK[threat.ruleId],
+      waived: false,
+    });
   }
   return results;
 }
