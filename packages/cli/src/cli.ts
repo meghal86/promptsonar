@@ -8,9 +8,9 @@ import { scanFiles, generateSarif, ScanResult, scoreFromFindings, loadRepository
 import { formatJson, formatTerminal, getExitCode, formatArticle19, normalizeFailOn, VALID_FAIL_ON } from './formatters';
 import { generateHtmlReport, calculateROI, compressPromptLLMLingua, generatePromptSBOM, parseGovernancePolicy, evaluateGovernancePolicy, validatePromptAgainstContract, runCrossModelEvaluation, auditDiscoveredMcpConfigs, getMcpExitCode, McpAuditResult, evaluatePrompt, compareModelOutputs, ModelComparisonInput, ModelComparisonResult, analyzeRepositoryExecution, evaluateRepositoryWithClosure, loadCodeCapabilityGrammars, PROMPTSONAR_VERSION, LocalCheckoutSource, formatRepositoryReportHtml, formatRepositoryReportJson, formatRepositoryReportSarif, RepositoryExecutionReport, computeDeterministicEdits, applyDeterministicFixes, contextualVerdictLabel, contextualVerdictToSarifLevel, severityToSarifRank, severityToSecuritySeverity, shouldIncludeIssueInSarif, normalizeMcpAuditResultsContextual, type RepositoryClosureEvaluationResult, type ScanBudget } from '@promptsonar/core';
 import * as os from 'os';
-import { spawnSync } from 'child_process';
 import { runPromptTests } from './tester';
-import { auditSkill, defaultSkillRoots, discoverSkillDirs, formatSkillAudit, guardDecision, readGuardCache, resolveSkillDirs, skillFingerprint, unfinishedResult, writeGuardCache, type GuardMode, type SkillAuditResult } from './skillAudit';
+import { auditSkill, defaultSkillRoots, discoverSkillDirs, formatSkillAudit, type SkillAuditResult } from './skillAudit';
+import { runSkillGuard } from './skillGuard';
 import { benchmarkToMarkdown, benchmarkToTerminal, runBenchmark } from './benchmark';
 import { exampleToMarkdown, exampleToTerminal, examplesListToTerminal, listExamples, loadExample } from './examples';
 
@@ -1053,33 +1053,7 @@ program
         // Fails open: a broken guard must never stop the user's session.
         try {
             const input = JSON.parse(fs.readFileSync(0, 'utf-8') || '{}');
-            const skill = input?.tool_input?.skill ?? input?.tool_input?.name;
-            const mode = (process.env.PROMPTSONAR_SKILL_GUARD || 'ask').toLowerCase() as GuardMode;
-            if (typeof skill !== 'string' || !skill || mode === 'off') process.exit(0);
-            const dirs = resolveSkillDirs(skill, defaultSkillRoots(os.homedir(), input.cwd || process.cwd()));
-            const cacheFile = path.join(os.homedir(), '.cache', 'promptsonar', 'skill-guard.json');
-            const cache = readGuardCache(cacheFile);
-            const results: SkillAuditResult[] = [];
-            // The hook times out at 90 s: each scan runs in a child process with
-            // a 60 s budget. A scan that does not finish is not OK (padding a
-            // skill must not get it through); the user is asked instead.
-            const budgetMs = Number(process.env.PROMPTSONAR_GUARD_TIMEOUT_MS) || 60_000;
-            for (const dir of dirs) {
-                // A new PromptSonar version re-checks every skill.
-                const fingerprint = `${PROMPTSONAR_VERSION}:${skillFingerprint(dir)}`;
-                const cached = cache[dir];
-                let result = cached?.fingerprint === fingerprint ? cached.result : undefined;
-                if (!result) {
-                    const child = spawnSync(process.execPath, [process.argv[1], 'audit-skills', dir, '--json', '--fail-on', 'none'], { encoding: 'utf-8', timeout: budgetMs, maxBuffer: 32 * 1024 * 1024 });
-                    const parsed = child.status === 0 ? (() => { try { return JSON.parse(child.stdout).skills?.[0]; } catch { return undefined; } })() : undefined;
-                    const checked: SkillAuditResult = parsed ?? unfinishedResult(dir, child.error ? `the check did not finish within ${Math.round(budgetMs / 1000)} s` : 'the check failed');
-                    if (parsed) cache[dir] = { fingerprint, result: checked };
-                    result = checked;
-                }
-                results.push(result);
-            }
-            writeGuardCache(cacheFile, cache);
-            const decision = guardDecision(results, mode === 'deny' ? 'deny' : 'ask');
+            const decision = runSkillGuard(input, { version: PROMPTSONAR_VERSION });
             if (decision) process.stdout.write(JSON.stringify(decision));
             process.exit(0);
         } catch (err: any) {
