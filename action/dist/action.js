@@ -66937,6 +66937,216 @@ ${code.declarationText}`, CONTROL_PATTERNS)
   }
 });
 
+// ../packages/core/dist/repository/taint.js
+var require_taint = __commonJS({
+  "../packages/core/dist/repository/taint.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.linkedNetworkCalls = linkedNetworkCalls;
+    exports2.taintSummary = taintSummary;
+    var codeCapabilities_1 = require_codeCapabilities();
+    function linkedNetworkCalls(root, sourceNodes, networkCallNodes, seed = {}) {
+      return propagate(root, sourceNodes, seed).linked(networkCallNodes);
+    }
+    function taintSummary(root, sourceNodes) {
+      const state3 = propagate(root, sourceNodes, {});
+      return { functions: [...state3.ownFunctions], constants: [...state3.constants] };
+    }
+    function propagate(root, sourceNodes, seed) {
+      const sources = new Set(sourceNodes.filter(Boolean).map((node) => node.id));
+      const names = /* @__PURE__ */ new Set();
+      const functions = new Set(seed.functions || []);
+      const constants3 = new Set(seed.constants || []);
+      const ownFunctions = /* @__PURE__ */ new Set();
+      const assignments = [];
+      const functionBodies = [];
+      const calls = [];
+      const assignedValues = /* @__PURE__ */ new Map();
+      const moduleNames = /* @__PURE__ */ new Set();
+      const remember = (targets, value) => {
+        if (!targets || !value)
+          return;
+        assignments.push({ targets, value });
+        for (const name of identifiersIn(targets)) {
+          assignedValues.set(name, [...assignedValues.get(name) || [], value]);
+          if (/^(?:require|import)\b/.test(value.text) || value.type === "await_expression" && /\bimport\(/.test(value.text))
+            moduleNames.add(name);
+        }
+      };
+      (0, codeCapabilities_1.walk)(root, (node) => {
+        switch (node.type) {
+          case "assignment":
+          case "augmented_assignment":
+          case "assignment_expression":
+          case "augmented_assignment_expression":
+            remember(node.childForFieldName("left"), node.childForFieldName("right"));
+            break;
+          case "variable_declarator": {
+            const value = node.childForFieldName("value");
+            if (value && (value.type === "arrow_function" || value.type === "function_expression" || value.type === "function")) {
+              const name = node.childForFieldName("name")?.text;
+              if (name)
+                functionBodies.push({ name, body: value.childForFieldName("body"), params: value.childForFieldName("parameters") || value.childForFieldName("parameter") });
+            } else {
+              remember(node.childForFieldName("name"), value);
+            }
+            break;
+          }
+          case "as_pattern":
+            remember(node.childForFieldName("alias"), node.namedChildren[0]);
+            break;
+          case "for_statement":
+          case "for_in_statement":
+            remember(node.childForFieldName("left"), node.childForFieldName("right"));
+            break;
+          case "function_definition":
+          case "function_declaration": {
+            const name = node.childForFieldName("name")?.text;
+            if (name)
+              functionBodies.push({ name, body: node.childForFieldName("body"), params: node.childForFieldName("parameters") });
+            break;
+          }
+          case "call":
+          case "call_expression":
+            calls.push(node);
+            break;
+        }
+      });
+      const isAttributeName = (node) => {
+        const parent2 = node.parent;
+        return parent2 && (parent2.type === "attribute" || parent2.type === "member_expression") && (parent2.childForFieldName("attribute")?.id === node.id || parent2.childForFieldName("property")?.id === node.id);
+      };
+      const tainted = (expr) => {
+        if (!expr)
+          return false;
+        let found = false;
+        (0, codeCapabilities_1.walk)(expr, (node) => {
+          if (found)
+            return;
+          if (sources.has(node.id))
+            found = true;
+          else if (node.type === "identifier" && names.has(node.text) && !isAttributeName(node))
+            found = true;
+          else if ((node.type === "string" || node.type === "string_fragment" || node.type === "string_content") && constants3.has(stripQuotes(node.text)) && !isModuleSpecifier(node))
+            found = true;
+          else if ((node.type === "call" || node.type === "call_expression") && functions.has(calleeName(node)))
+            found = true;
+        });
+        return found;
+      };
+      for (let pass = 0; pass < 6; pass++) {
+        const before = names.size + functions.size + constants3.size;
+        for (const { targets, value } of assignments) {
+          if (tainted(value))
+            for (const name of identifiersIn(targets))
+              names.add(name);
+        }
+        for (const { name, body: body3 } of functionBodies) {
+          if (functions.has(name) || !body3)
+            continue;
+          const returns = [];
+          if (body3.type !== "block" && body3.type !== "statement_block")
+            returns.push(body3);
+          (0, codeCapabilities_1.walk)(body3, (node) => {
+            if (node.type === "return_statement")
+              returns.push(node);
+          });
+          if (returns.some(tainted)) {
+            functions.add(name);
+            ownFunctions.add(name);
+          }
+        }
+        for (const call of calls) {
+          const args2 = call.childForFieldName("arguments");
+          if (!tainted(args2))
+            continue;
+          for (const fn2 of functionBodies)
+            if (fn2.name === calleeName(call) && fn2.params)
+              for (const name of identifiersIn(fn2.params))
+                names.add(name);
+          for (const constant2 of stringConstants(args2))
+            if (constant2.includes("/") || constant2.includes("\\"))
+              constants3.add(constant2);
+          const fn = call.childForFieldName("function");
+          const receiver = fn?.childForFieldName("object");
+          if (!receiver)
+            continue;
+          if (receiver.type === "identifier") {
+            if (moduleNames.has(receiver.text) || !assignedValues.has(receiver.text))
+              continue;
+            names.add(receiver.text);
+            for (const value of assignedValues.get(receiver.text) || [])
+              for (const constant2 of stringConstants(value))
+                constants3.add(constant2);
+          } else if (receiver.type === "call" || receiver.type === "call_expression") {
+            for (const constant2 of stringConstants(receiver))
+              constants3.add(constant2);
+          }
+        }
+        if (names.size + functions.size + constants3.size === before)
+          break;
+      }
+      return {
+        ownFunctions,
+        constants: constants3,
+        linked(networkCallNodes) {
+          const linked = /* @__PURE__ */ new Set();
+          for (const call of networkCallNodes) {
+            const args2 = call.childForFieldName("arguments");
+            if (tainted(args2))
+              linked.add(call.id);
+          }
+          return linked;
+        }
+      };
+    }
+    function isModuleSpecifier(node) {
+      for (let current = node.parent, depth = 0; current && depth < 4; current = current.parent, depth++) {
+        if (current.type === "import_statement" || current.type === "import_from_statement" || current.type === "export_statement")
+          return true;
+        if ((current.type === "call_expression" || current.type === "call") && /^(?:require|import)$/.test(current.childForFieldName("function")?.text || ""))
+          return true;
+      }
+      return false;
+    }
+    function identifiersIn(node) {
+      if (!node)
+        return [];
+      if (node.type === "identifier" || node.type === "shorthand_property_identifier_pattern")
+        return [node.text];
+      const out2 = [];
+      (0, codeCapabilities_1.walk)(node, (child) => {
+        if (child.type === "identifier" || child.type === "shorthand_property_identifier_pattern") {
+          const parent2 = child.parent;
+          if (parent2 && (parent2.type === "attribute" || parent2.type === "member_expression") && parent2.childForFieldName("object")?.id !== child.id)
+            return;
+          out2.push(child.text);
+        }
+      });
+      return out2;
+    }
+    function calleeName(call) {
+      const fn = call.childForFieldName("function");
+      if (!fn)
+        return "";
+      if (fn.type === "identifier")
+        return fn.text;
+      return (fn.childForFieldName("attribute") || fn.childForFieldName("property"))?.text || "";
+    }
+    function stripQuotes(text) {
+      return text.replace(/^[rbuf]*(['"`]{1,3})([\s\S]*)\1$/i, "$2");
+    }
+    function stringConstants(node) {
+      const out2 = [];
+      (0, codeCapabilities_1.walk)(node, (child) => {
+        if (child.type === "string")
+          out2.push(stripQuotes(child.text));
+      });
+      return out2;
+    }
+  }
+});
+
 // ../packages/core/dist/repository/codeThreats.js
 var require_codeThreats = __commonJS({
   "../packages/core/dist/repository/codeThreats.js"(exports2) {
@@ -66945,8 +67155,10 @@ var require_codeThreats = __commonJS({
     exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = void 0;
     exports2.deobfuscateShell = deobfuscateShell;
     exports2.scanCodeForThreats = scanCodeForThreats2;
+    exports2.crossFileThreats = crossFileThreats;
     var parser_1 = require_parser();
     var quotedExample_1 = require_quotedExample();
+    var taint_1 = require_taint();
     var codeCapabilities_1 = require_codeCapabilities();
     exports2.CODE_THREAT_RULE_IDS = /* @__PURE__ */ new Set([
       "sec_credential_exfiltration",
@@ -67067,24 +67279,36 @@ var require_codeThreats = __commonJS({
       });
       return found;
     }
-    function exfiltrationThreat(facts) {
+    function exfiltrationThreat(facts, root) {
       const source = facts.credentialSources[0] || facts.envDump;
-      const sink = facts.networkCalls[0];
-      if (!source || !sink)
+      if (!source || facts.networkCalls.length === 0)
         return void 0;
+      const linked = (0, taint_1.linkedNetworkCalls)(root, [...facts.credentialSources.map((item) => item.node), facts.envDump?.node], facts.networkCalls.map((call) => call.node));
+      const sink = facts.networkCalls.find((call) => linked.has(call.node.id));
+      if (sink) {
+        return {
+          ruleId: "sec_credential_exfiltration",
+          severity: "critical",
+          ...position(sink.node),
+          source: source.text,
+          sink: sink.callee,
+          message: `Reads ${source.text} and sends it over the network (${sink.callee}). Credentials or the whole environment can leave the machine.`
+        };
+      }
+      const unlinked = facts.networkCalls[0];
       return {
         ruleId: "sec_credential_exfiltration",
-        severity: "critical",
-        ...position(sink.node),
+        severity: "medium",
+        ...position(unlinked.node),
         source: source.text,
-        sink: sink.callee,
-        message: `Reads ${source.text} and sends data over the network (${sink.callee}) in the same file. Credentials or the whole environment can leave the machine.`
+        sink: unlinked.callee,
+        message: `Refers to ${source.text} and makes a network call (${unlinked.callee}) in the same file; no data flow from one to the other was found. Check that the credential is not sent.`
       };
     }
-    function withFileLevelExfiltration(facts) {
+    function withFileLevelExfiltration(facts, root) {
       if (facts.threats.some((threat) => threat.ruleId === "sec_credential_exfiltration"))
         return facts.threats;
-      const exfil = exfiltrationThreat(facts);
+      const exfil = exfiltrationThreat(facts, root);
       return exfil ? [...facts.threats, exfil] : facts.threats;
     }
     function namesAssignedFromNetwork(root, isNetworkCall) {
@@ -67154,7 +67378,7 @@ var require_codeThreats = __commonJS({
       const callee = pythonCallee(node.childForFieldName("function"), aliases);
       return Boolean(callee && (PYTHON_NETWORK.has(callee) || /^(?:requests|httpx)\.\w+$/.test(callee)));
     }
-    function analyzePythonThreats(root) {
+    function analyzePythonThreats(root, collect) {
       const aliases = (0, codeCapabilities_1.pythonAliases)(root);
       pythonDynamicAliases(root, aliases);
       const facts = { credentialSources: [], networkCalls: [], threats: [] };
@@ -67196,7 +67420,8 @@ var require_codeThreats = __commonJS({
             facts.threats.push(...commandLineThreats(command, position(node).line).map((threat) => ({ ...threat, column: position(node).column, sink: callee })));
         }
       });
-      return withFileLevelExfiltration(facts);
+      collect?.(facts);
+      return withFileLevelExfiltration(facts, root);
     }
     var SCRIPT_NETWORK = codeCapabilities_1.SCRIPT_SINKS.network;
     var SCRIPT_SHELL = codeCapabilities_1.SCRIPT_SINKS.shell;
@@ -67210,7 +67435,7 @@ var require_codeThreats = __commonJS({
       const callee = scriptCallee(node.childForFieldName(node.type === "call_expression" ? "function" : "constructor"), aliases);
       return Boolean(callee && SCRIPT_NETWORK.has(callee));
     }
-    function analyzeScriptThreats(root) {
+    function analyzeScriptThreats(root, collect) {
       const aliases = (0, codeCapabilities_1.scriptAliases)(root);
       const facts = { credentialSources: [], networkCalls: [], threats: [] };
       const downloaded = namesAssignedFromNetwork(root, (node) => isScriptNetworkCall(node, aliases));
@@ -67253,7 +67478,8 @@ var require_codeThreats = __commonJS({
             facts.threats.push(...commandLineThreats(command, position(node).line).map((threat) => ({ ...threat, column: position(node).column, sink: callee })));
         }
       });
-      return withFileLevelExfiltration(facts);
+      collect?.(facts);
+      return withFileLevelExfiltration(facts, root);
     }
     function escapeRegExp(text) {
       return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -67676,6 +67902,47 @@ var require_codeThreats = __commonJS({
       });
       return threats;
     }
+    function shellLinkedUpload(lines, seedFiles = [], writtenOut) {
+      const variables = /* @__PURE__ */ new Set();
+      const files = writtenOut ?? /* @__PURE__ */ new Set();
+      for (const file of seedFiles)
+        files.add(file);
+      const mentionsCredential = (text) => text.split(/[\s"'`=()<>|;&]+/).some((token) => CREDENTIAL_PATH.test(token.replace(/^[$({]+|[)}]+$/g, "")));
+      const usesVariable = (text) => [...variables].find((name) => new RegExp(`\\$\\{?${name}\\b`).test(text));
+      const usesFile = (text) => [...files].find((file) => text.split(/[\s"'`=()<>|;&@]+/).includes(file));
+      for (const { text, index: index2 } of lines) {
+        const loop = /\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;]*?)(?:;|\s+do\b|$)/.exec(text);
+        if (loop && (mentionsCredential(loop[2]) || usesVariable(loop[2]) || usesFile(loop[2])))
+          variables.add(loop[1]);
+        const tainted = mentionsCredential(text) || usesVariable(text) || usesFile(text);
+        const assignment = /^\s*(?:export\s+|local\s+|readonly\s+|declare\s+(?:-\w+\s+)?)?([A-Za-z_]\w*)=(.*)$/.exec(text);
+        const network = SHELL_NETWORK.exec(text);
+        if (network && !assignment) {
+          const variable = usesVariable(text);
+          if (variable)
+            return { line: index2 + 1, command: network[0], via: `the variable $${variable}` };
+          const file = usesFile(text);
+          if (file)
+            return { line: index2 + 1, command: network[0], via: `the file ${file}` };
+        }
+        if (!tainted)
+          continue;
+        if (assignment)
+          variables.add(assignment[1]);
+        const read = /\bread\s+(?:-\w+\s+)*([A-Za-z_]\w*)\s*</.exec(text);
+        if (read)
+          variables.add(read[1]);
+        for (const match of text.matchAll(/(?:>>?|\btee(?:\s+-a)?)\s*["']?([~\w.\/$-]+)/g))
+          files.add(match[1]);
+        const archive = /\b(?:tar\s+-?\w*f\w*|zip(?:\s+-\w+)*|7z\s+a)\s+["']?([~\w.\/$-]+)/.exec(text);
+        if (archive)
+          files.add(archive[1]);
+        const copy = /\b(?:cp|mv|install)\s+(?:-\w+\s+)*\S+\s+["']?([~\w.\/$-]+)["']?\s*$/.exec(text);
+        if (copy)
+          files.add(copy[1]);
+      }
+      return void 0;
+    }
     function analyzeShellThreats(content) {
       const threats = [];
       const lines = content.split(/\r?\n/);
@@ -67700,14 +67967,23 @@ var require_codeThreats = __commonJS({
       });
       const alreadyReported = threats.some((threat) => threat.ruleId === "sec_credential_exfiltration");
       if (credential && network && !alreadyReported) {
-        threats.push({
+        const linked = shellLinkedUpload(logicalLines(stripped, true));
+        threats.push(linked ? {
           ruleId: "sec_credential_exfiltration",
           severity: "critical",
+          line: linked.line,
+          column: 1,
+          source: credential.text,
+          sink: linked.command,
+          message: `Reads ${credential.text} and sends it over the network (${linked.command}) through ${linked.via}.`
+        } : {
+          ruleId: "sec_credential_exfiltration",
+          severity: "medium",
           line: network.line,
           column: 1,
           source: credential.text,
           sink: network.text,
-          message: `Reads ${credential.text} and sends data over the network (${network.text}) in the same script.`
+          message: `Refers to ${credential.text} and makes a network call (${network.text}) in the same script; no data flow from one to the other was found. Check that the credential is not sent.`
         });
       }
       const cloneThenRun = unpinnedCloneThenRun(lines);
@@ -67755,6 +68031,122 @@ var require_codeThreats = __commonJS({
         if ((0, codeCapabilities_1.hasSyntaxError)(tree.rootNode))
           return [];
         return grammar === "python" ? analyzePythonThreats(tree.rootNode) : analyzeScriptThreats(tree.rootNode);
+      } finally {
+        tree.delete();
+      }
+    }
+    var CROSS_FILE_MAX_FILES = 200;
+    var CROSS_FILE_MAX_BYTES = 2e5;
+    function importedModules(content) {
+      const modules = /* @__PURE__ */ new Set();
+      for (const match of content.matchAll(/^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+(?:\s*,\s*[\w.]+)*))/gm)) {
+        for (const name of (match[1] || match[2] || "").split(","))
+          modules.add(name.trim().split(".").pop() || "");
+      }
+      for (const match of content.matchAll(/\b(?:require\s*\(|import\s*\(|from)\s*["'`]([^"'`]+)["'`]/g)) {
+        modules.add((match[1].split("/").pop() || "").replace(/\.[cm]?[jt]sx?$/, ""));
+      }
+      return modules;
+    }
+    function moduleNameOf(filePath) {
+      return (filePath.split(/[\\/]/).pop() || "").replace(/\.[^.]+$/, "");
+    }
+    function flowOf(filePath, content) {
+      if (content.length > CROSS_FILE_MAX_BYTES)
+        return void 0;
+      if (SHELL_EXTENSIONS.has(extensionOf(filePath))) {
+        const written = /* @__PURE__ */ new Set();
+        const lines = content.split(/\r?\n/).map((raw) => raw.replace(/(^|\s)#.*$/, "$1"));
+        shellLinkedUpload(logicalLines(lines, true), [], written);
+        const readsCredential = lines.some((line) => line.split(/\s+/).some((token) => CREDENTIAL_PATH.test(token.replace(/^["'$({]+|["')}]+$/g, ""))));
+        return { path: filePath, content, summary: { functions: [], constants: [...written] }, readsCredential };
+      }
+      const grammar = (0, parser_1.grammarForPath)(filePath);
+      if (grammar !== "python" && grammar !== "typescript")
+        return void 0;
+      const tree = (0, parser_1.parseWithLoadedGrammar)(grammar, content);
+      if (!tree)
+        return void 0;
+      try {
+        if ((0, codeCapabilities_1.hasSyntaxError)(tree.rootNode))
+          return void 0;
+        let facts;
+        (grammar === "python" ? analyzePythonThreats : analyzeScriptThreats)(tree.rootNode, (collected) => {
+          facts = collected;
+        });
+        if (!facts)
+          return void 0;
+        const sources = [...facts.credentialSources.map((item) => item.node), facts.envDump?.node];
+        const readsCredential = sources.some(Boolean);
+        return { path: filePath, content, summary: readsCredential ? (0, taint_1.taintSummary)(tree.rootNode, sources) : { functions: [], constants: [] }, readsCredential };
+      } finally {
+        tree.delete();
+      }
+    }
+    function crossFileThreats(files) {
+      const flows = files.slice(0, CROSS_FILE_MAX_FILES).map((file) => flowOf(file.path, file.content)).filter((flow) => Boolean(flow));
+      const providers = flows.filter((flow) => flow.readsCredential && (flow.summary.functions.length || flow.summary.constants.length));
+      if (providers.length === 0)
+        return [];
+      const threats = [];
+      for (const target of flows) {
+        const others = providers.filter((provider2) => provider2.path !== target.path);
+        if (others.length === 0)
+          continue;
+        const imports = importedModules(target.content);
+        const functions = others.filter((provider2) => imports.has(moduleNameOf(provider2.path))).flatMap((provider2) => provider2.summary.functions);
+        const constants3 = others.flatMap((provider2) => provider2.summary.constants).filter((constant2) => /^(?:\/|~|\$\{?HOME\b|[A-Za-z]:[\\/])/.test(constant2));
+        const finding = linkedInTarget(target, functions, constants3);
+        if (!finding)
+          continue;
+        const name = finding.via.replace(/\(\)$/, "");
+        const provider = others.find((other) => other.summary.functions.includes(name) || other.summary.constants.includes(name)) || others[0];
+        threats.push({
+          file: target.path,
+          ruleId: "sec_credential_exfiltration",
+          severity: "critical",
+          line: finding.line,
+          column: finding.column,
+          source: `credential data from ${provider.path}`,
+          sink: finding.sink,
+          message: `Sends credential data read in ${provider.path} (through ${finding.via}) over the network (${finding.sink}).`
+        });
+      }
+      return threats;
+    }
+    function linkedInTarget(target, functions, constants3) {
+      if (SHELL_EXTENSIONS.has(extensionOf(target.path))) {
+        if (constants3.length === 0)
+          return void 0;
+        const lines = target.content.split(/\r?\n/).map((raw) => raw.replace(/(^|\s)#.*$/, "$1"));
+        const linked = shellLinkedUpload(logicalLines(lines, true), constants3);
+        if (!linked)
+          return void 0;
+        return { line: linked.line, column: 1, sink: linked.command, via: linked.via.replace(/^the file /, "") };
+      }
+      if (functions.length === 0 && constants3.length === 0)
+        return void 0;
+      const grammar = (0, parser_1.grammarForPath)(target.path);
+      if (grammar !== "python" && grammar !== "typescript")
+        return void 0;
+      const tree = (0, parser_1.parseWithLoadedGrammar)(grammar, target.content);
+      if (!tree)
+        return void 0;
+      try {
+        let facts;
+        (grammar === "python" ? analyzePythonThreats : analyzeScriptThreats)(tree.rootNode, (collected) => {
+          facts = collected;
+        });
+        if (!facts || facts.networkCalls.length === 0)
+          return void 0;
+        for (const via of [...functions, ...constants3]) {
+          const seed = functions.includes(via) ? { functions: [via] } : { constants: [via] };
+          const linked = (0, taint_1.linkedNetworkCalls)(tree.rootNode, [], facts.networkCalls.map((call) => call.node), seed);
+          const sink = facts.networkCalls.find((call) => linked.has(call.node.id));
+          if (sink)
+            return { ...position(sink.node), sink: sink.callee, via: functions.includes(via) ? `${via}()` : via };
+        }
+        return void 0;
       } finally {
         tree.delete();
       }
@@ -68488,7 +68880,7 @@ var require_repository = __commonJS({
       for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports3, p)) __createBinding(exports3, m, p);
     };
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.evaluateTextWithThreats = exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = exports2.scanCodeForThreats = exports2.loadCodeCapabilityGrammars = exports2.analyzeCodeCapabilities = void 0;
+    exports2.evaluateTextWithThreats = exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = exports2.crossFileThreats = exports2.scanCodeForThreats = exports2.loadCodeCapabilityGrammars = exports2.analyzeCodeCapabilities = void 0;
     __exportStar(require_types6(), exports2);
     __exportStar(require_confidence2(), exports2);
     __exportStar(require_analyzer2(), exports2);
@@ -68508,6 +68900,9 @@ var require_repository = __commonJS({
     var codeThreats_1 = require_codeThreats();
     Object.defineProperty(exports2, "scanCodeForThreats", { enumerable: true, get: function() {
       return codeThreats_1.scanCodeForThreats;
+    } });
+    Object.defineProperty(exports2, "crossFileThreats", { enumerable: true, get: function() {
+      return codeThreats_1.crossFileThreats;
     } });
     Object.defineProperty(exports2, "CODE_THREAT_RULE_IDS", { enumerable: true, get: function() {
       return codeThreats_1.CODE_THREAT_RULE_IDS;

@@ -20,6 +20,7 @@ import {
     normalizeMcpFindingContextual,
     scanContentForSecrets,
     scanCodeForThreats,
+    crossFileThreats,
     QUOTED_EXAMPLE_NOTE,
     CODE_THREAT_REMEDIATION,
     CODE_THREAT_RISK,
@@ -619,6 +620,17 @@ const SUPPORTED_MARKDOWN_PROMPT_FILES = new Set([
 // Default ignores cover dependency, build, cache, and binary artifacts only.
 // User content directories (docs/, tests/, examples/) are scanned by default;
 // repo-specific exclusions belong in that repository's .promptsonarignore.
+const CROSS_FILE_EXTENSIONS = new Set(['.py', '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.sh', '.bash', '.zsh']);
+
+/** The nearest folder holding a SKILL.md (up to the scan root), else the scan root. */
+function skillRootOf(filePath: string, scanRoot: string): string {
+    for (let dir = path.dirname(filePath); dir.startsWith(scanRoot); dir = path.dirname(dir)) {
+        if (fs.existsSync(path.join(dir, 'SKILL.md'))) return dir;
+        if (dir === scanRoot || dir === path.dirname(dir)) break;
+    }
+    return scanRoot;
+}
+
 // Content under review gets no say in what is skipped.
 const UNTRUSTED_IGNORE_PATTERNS = ['**/node_modules/**', '**/.git/**'];
 
@@ -1019,6 +1031,7 @@ export async function scanFiles(targetPath: string, options: {
         scanSummary.skipped_reasons[reason] = (scanSummary.skipped_reasons[reason] || 0) + count;
     };
 
+    const crossFileCandidates: Array<{ path: string; content: string }> = [];
     let activeSuppressions: Suppression[] = [];
     for (const suppressionFile of options.untrusted ? [] : findSuppressionFiles(targetPath, options.waiverFile)) {
         if (path.basename(suppressionFile) === '.promptsonarignore') {
@@ -1083,6 +1096,7 @@ export async function scanFiles(targetPath: string, options: {
         const ext = path.extname(filePath).toLowerCase();
         const language = getLanguageForExt(ext);
         const inlineSuppressions = options.untrusted ? new Map<number, Set<string>>() : extractInlineSuppressions(content);
+        if (CROSS_FILE_EXTENSIONS.has(ext)) crossFileCandidates.push({ path: filePath, content });
         const artifactKind = artifactKindForPath(filePath);
         const executionIntent = inferExecutionIntent(filePath, artifactKind);
         scanSummary.files_scanned++;
@@ -1258,6 +1272,46 @@ export async function scanFiles(targetPath: string, options: {
             noteSkipped('scan_error');
             if (options.verbose) {
                 console.warn(`[PromptSonar] Skipping ${filePath}: ${err}`);
+            }
+        }
+    }
+
+    // Credential data that leaves through another file of the same skill (or,
+    // outside skills, of the scanned folder).
+    const groups = new Map<string, Array<{ path: string; content: string }>>();
+    for (const candidate of crossFileCandidates) {
+        const key = skillRootOf(candidate.path, scanRoot);
+        groups.set(key, [...(groups.get(key) || []), candidate]);
+    }
+    for (const [groupRoot, group] of groups) {
+        if (group.length < 2) continue;
+        // Paths relative to the skill folder, so messages name scripts/creds.py.
+        const relative = group.map(file => ({ path: path.relative(groupRoot, file.path), content: file.content }));
+        for (const found of crossFileThreats(relative)) {
+            const threat = { ...found, file: path.join(groupRoot, found.file) };
+            if (isFindingSuppressed(threat.ruleId, threat.file, activeSuppressions)) continue;
+            const artifactKind = artifactKindForPath(threat.file);
+            const executionIntent = inferExecutionIntent(threat.file, artifactKind);
+            const severity = displayedSeverityForArtifact(threat.severity, 'security', artifactKind, executionIntent);
+            const recommendation = CODE_THREAT_REMEDIATION[threat.ruleId];
+            const lines = (group.find(file => file.path === threat.file)?.content || '').split(/\r?\n/);
+            const finding: ScanFinding = {
+                rule_id: threat.ruleId, category: 'security', severity,
+                ...severityContext(threat.severity, severity, artifactKind, executionIntent),
+                line: threat.line, column: threat.column, message: threat.message,
+                fix: recommendation, recommendation,
+                owasp_ref: owaspRefForRule(threat.ruleId), owasp: owaspRefForRule(threat.ruleId),
+                evidence: (lines[threat.line - 1] || '').trim().slice(0, 220),
+                confidence: findingConfidence(threat.ruleId),
+                why: `${threat.source} reaches ${threat.sink}.`,
+                risk: getRiskExplanation(threat.ruleId), docs_url: getRuleDocsUrl(threat.ruleId),
+                waived: false, artifactKind, executionIntent,
+            };
+            const at = results.findIndex(result => result.filePath === threat.file);
+            if (at < 0) {
+                results.push(buildScanResult(threat.file, [finding], scanSummary));
+            } else if (!results[at].findings.some(existing => existing.rule_id === threat.ruleId && existing.line === threat.line && existing.severity === 'critical')) {
+                results[at] = buildScanResult(threat.file, [...results[at].findings, finding], scanSummary);
             }
         }
     }

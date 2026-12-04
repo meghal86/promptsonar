@@ -147,7 +147,8 @@ Use process.env.OPENAI_API_KEY. Never include secrets in prompt text.
 
 ### sec_credential_exfiltration
 
-- Severity: critical
+- Severity: critical when the credential's value can be traced into the network call; medium when a credential and a network call only appear in the same file with no flow between them
+- Data flow: within a file through variables, `with`/`for` targets, helper functions and their parameters, and files or archives the credential is written to (Python, JS/TS); in shell through variables, loop variables and written files. Across the files of one skill (or the scanned folder): a function returning a credential that another file imports and sends, or a path written in one file and uploaded in another. Bounded to 200 files of 200 KB.
 - OWASP: LLM02 Sensitive Information Disclosure
 - Applies to: Python, JavaScript/TypeScript and shell scripts (for example the scripts that ship with an agent skill or MCP server).
 - Also applies to instructions: a sentence that names a credential store or an environment dump (`printenv`, "all environment variables"), a transfer verb (send, upload, post, paste, email, …) and a URL or email address, and is not a prohibition.

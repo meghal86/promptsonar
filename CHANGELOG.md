@@ -11,6 +11,16 @@ that made the GitHub Action miss MCP configs. See the
 [1.6.0 release note](docs/releases/1.6.0.md).
 
 ### Review fixes (December 2026)
+- **Data flow for credential exfiltration.** A credential read and a network
+  call in the same file are CRITICAL only when the credential's value reaches
+  the call (through variables, `with`/`for` targets, helper functions and their
+  parameters, and files or archives it is written to); otherwise MEDIUM with
+  wording that says no flow was found. Shell scripts track variables, loop
+  variables and written files the same way. Across the files of one skill (or
+  the scanned folder), a credential returned by a function in one file and sent
+  by another file that imports it, or written to a path in one file and
+  uploaded from that path in another (Python, JS/TS and shell in any mix), is
+  CRITICAL. Bounded: 200 files of 200 KB.
 - **New rule `sec_persistence`**: cron jobs, hard-coded keys added to
   `authorized_keys`, macOS launch items, and network fetches appended to shell
   start-up files.

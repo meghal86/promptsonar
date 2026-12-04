@@ -16,6 +16,7 @@ export {
 } from './codeCapabilities';
 export {
     scanCodeForThreats,
+    crossFileThreats,
     CODE_THREAT_RULE_IDS,
     CODE_THREAT_REMEDIATION,
     CODE_THREAT_RISK,

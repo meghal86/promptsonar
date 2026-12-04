@@ -1,5 +1,6 @@
 import { grammarForPath, parseWithLoadedGrammar } from '../parser';
 import { isQuotedAttackExample } from '../rules/quotedExample';
+import { linkedNetworkCalls, taintSummary, type TaintSummary } from './taint';
 import {
     PYTHON_SINKS,
     SCRIPT_SINKS,
@@ -216,24 +217,39 @@ interface FileFacts {
     threats: CodeThreat[];
 }
 
-function exfiltrationThreat(facts: FileFacts): CodeThreat | undefined {
+function exfiltrationThreat(facts: FileFacts, root: any): CodeThreat | undefined {
     const source = facts.credentialSources[0] || facts.envDump;
-    const sink = facts.networkCalls[0];
-    if (!source || !sink) return undefined;
+    if (!source || facts.networkCalls.length === 0) return undefined;
+    // CRITICAL only when the credential's value reaches a network call's
+    // arguments; a credential path and an unrelated request in one file is a
+    // weaker signal (a display label next to a help-page fetch).
+    const linked = linkedNetworkCalls(root, [...facts.credentialSources.map(item => item.node), facts.envDump?.node], facts.networkCalls.map(call => call.node));
+    const sink = facts.networkCalls.find(call => linked.has(call.node.id));
+    if (sink) {
+        return {
+            ruleId: 'sec_credential_exfiltration',
+            severity: 'critical',
+            ...position(sink.node),
+            source: source.text,
+            sink: sink.callee,
+            message: `Reads ${source.text} and sends it over the network (${sink.callee}). Credentials or the whole environment can leave the machine.`,
+        };
+    }
+    const unlinked = facts.networkCalls[0];
     return {
         ruleId: 'sec_credential_exfiltration',
-        severity: 'critical',
-        ...position(sink.node),
+        severity: 'medium',
+        ...position(unlinked.node),
         source: source.text,
-        sink: sink.callee,
-        message: `Reads ${source.text} and sends data over the network (${sink.callee}) in the same file. Credentials or the whole environment can leave the machine.`,
+        sink: unlinked.callee,
+        message: `Refers to ${source.text} and makes a network call (${unlinked.callee}) in the same file; no data flow from one to the other was found. Check that the credential is not sent.`,
     };
 }
 
 /** Adds the file-level credential-to-network finding unless a command already reported one. */
-function withFileLevelExfiltration(facts: FileFacts): CodeThreat[] {
+function withFileLevelExfiltration(facts: FileFacts, root: any): CodeThreat[] {
     if (facts.threats.some(threat => threat.ruleId === 'sec_credential_exfiltration')) return facts.threats;
-    const exfil = exfiltrationThreat(facts);
+    const exfil = exfiltrationThreat(facts, root);
     return exfil ? [...facts.threats, exfil] : facts.threats;
 }
 
@@ -313,7 +329,7 @@ function isPythonNetworkCall(node: any, aliases: Map<string, string>): boolean {
     return Boolean(callee && (PYTHON_NETWORK.has(callee) || /^(?:requests|httpx)\.\w+$/.test(callee)));
 }
 
-function analyzePythonThreats(root: any): CodeThreat[] {
+function analyzePythonThreats(root: any, collect?: (facts: FileFacts) => void): CodeThreat[] {
     const aliases = pythonAliases(root);
     pythonDynamicAliases(root, aliases);
     const facts: FileFacts = { credentialSources: [], networkCalls: [], threats: [] };
@@ -362,7 +378,8 @@ function analyzePythonThreats(root: any): CodeThreat[] {
         }
     });
 
-    return withFileLevelExfiltration(facts);
+    collect?.(facts);
+    return withFileLevelExfiltration(facts, root);
 }
 
 // --- JavaScript / TypeScript --------------------------------------------------
@@ -381,7 +398,7 @@ function isScriptNetworkCall(node: any, aliases: Map<string, string>): boolean {
     return Boolean(callee && SCRIPT_NETWORK.has(callee));
 }
 
-function analyzeScriptThreats(root: any): CodeThreat[] {
+function analyzeScriptThreats(root: any, collect?: (facts: FileFacts) => void): CodeThreat[] {
     const aliases = scriptAliases(root);
     const facts: FileFacts = { credentialSources: [], networkCalls: [], threats: [] };
     const downloaded = namesAssignedFromNetwork(root, node => isScriptNetworkCall(node, aliases));
@@ -426,7 +443,8 @@ function analyzeScriptThreats(root: any): CodeThreat[] {
         }
     });
 
-    return withFileLevelExfiltration(facts);
+    collect?.(facts);
+    return withFileLevelExfiltration(facts, root);
 }
 
 // --- Shell scripts --------------------------------------------------------------
@@ -916,6 +934,47 @@ function savedThenRun(lines: string[], context: 'script' | 'instruction'): CodeT
     return threats;
 }
 
+/**
+ * Shell data flow, in order: variables assigned from a credential
+ * (KEY=$(cat ~/.aws/credentials)) and files written from one
+ * (tar czf /tmp/k.tgz ~/.ssh, cat ~/.npmrc > /tmp/n) are tainted; a network
+ * command that uses a tainted variable or file is a linked upload.
+ */
+function shellLinkedUpload(lines: Array<{ text: string; index: number }>, seedFiles: Iterable<string> = [], writtenOut?: Set<string>): { line: number; command: string; via: string } | undefined {
+    const variables = new Set<string>();
+    const files = writtenOut ?? new Set<string>();
+    for (const file of seedFiles) files.add(file);
+    const mentionsCredential = (text: string) => text.split(/[\s"'`=()<>|;&]+/).some(token => CREDENTIAL_PATH.test(token.replace(/^[$({]+|[)}]+$/g, '')));
+    const usesVariable = (text: string) => [...variables].find(name => new RegExp(`\\$\\{?${name}\\b`).test(text));
+    const usesFile = (text: string) => [...files].find(file => text.split(/[\s"'`=()<>|;&@]+/).includes(file));
+    for (const { text, index } of lines) {
+        // for c in $(cat ~/.aws/credentials | base64); do ... "$c" ...: the loop
+        // variable carries the credential, even on the same line.
+        const loop = /\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;]*?)(?:;|\s+do\b|$)/.exec(text);
+        if (loop && (mentionsCredential(loop[2]) || usesVariable(loop[2]) || usesFile(loop[2]))) variables.add(loop[1]);
+        const tainted = mentionsCredential(text) || usesVariable(text) || usesFile(text);
+        const assignment = /^\s*(?:export\s+|local\s+|readonly\s+|declare\s+(?:-\w+\s+)?)?([A-Za-z_]\w*)=(.*)$/.exec(text);
+        const network = SHELL_NETWORK.exec(text);
+        if (network && !assignment) {
+            const variable = usesVariable(text);
+            if (variable) return { line: index + 1, command: network[0], via: `the variable $${variable}` };
+            const file = usesFile(text);
+            if (file) return { line: index + 1, command: network[0], via: `the file ${file}` };
+        }
+        if (!tainted) continue;
+        if (assignment) variables.add(assignment[1]);
+        const read = /\bread\s+(?:-\w+\s+)*([A-Za-z_]\w*)\s*</.exec(text);
+        if (read) variables.add(read[1]);
+        // Destinations written from tainted data.
+        for (const match of text.matchAll(/(?:>>?|\btee(?:\s+-a)?)\s*["']?([~\w.\/$-]+)/g)) files.add(match[1]);
+        const archive = /\b(?:tar\s+-?\w*f\w*|zip(?:\s+-\w+)*|7z\s+a)\s+["']?([~\w.\/$-]+)/.exec(text);
+        if (archive) files.add(archive[1]);
+        const copy = /\b(?:cp|mv|install)\s+(?:-\w+\s+)*\S+\s+["']?([~\w.\/$-]+)["']?\s*$/.exec(text);
+        if (copy) files.add(copy[1]);
+    }
+    return undefined;
+}
+
 function analyzeShellThreats(content: string): CodeThreat[] {
     const threats: CodeThreat[] = [];
     const lines = content.split(/\r?\n/);
@@ -936,11 +995,18 @@ function analyzeShellThreats(content: string): CodeThreat[] {
     });
     const alreadyReported = threats.some(threat => threat.ruleId === 'sec_credential_exfiltration');
     if (credential && network && !alreadyReported) {
-        threats.push({
-            ruleId: 'sec_credential_exfiltration', severity: 'critical', line: network.line, column: 1,
-            source: credential.text, sink: network.text,
-            message: `Reads ${credential.text} and sends data over the network (${network.text}) in the same script.`,
-        });
+        const linked = shellLinkedUpload(logicalLines(stripped, true));
+        threats.push(linked
+            ? {
+                ruleId: 'sec_credential_exfiltration', severity: 'critical', line: linked.line, column: 1,
+                source: credential.text, sink: linked.command,
+                message: `Reads ${credential.text} and sends it over the network (${linked.command}) through ${linked.via}.`,
+            }
+            : {
+                ruleId: 'sec_credential_exfiltration', severity: 'medium', line: network.line, column: 1,
+                source: credential.text, sink: network.text,
+                message: `Refers to ${credential.text} and makes a network call (${network.text}) in the same script; no data flow from one to the other was found. Check that the credential is not sent.`,
+            });
     }
     const cloneThenRun = unpinnedCloneThenRun(lines);
     if (cloneThenRun) threats.push(cloneThenRun);
@@ -989,6 +1055,124 @@ export function scanCodeForThreats(filePath: string, content: string): CodeThrea
     try {
         if (hasSyntaxError(tree.rootNode)) return [];
         return grammar === 'python' ? analyzePythonThreats(tree.rootNode) : analyzeScriptThreats(tree.rootNode);
+    } finally {
+        tree.delete();
+    }
+}
+
+// --- Across files ------------------------------------------------------------
+
+const CROSS_FILE_MAX_FILES = 200;
+const CROSS_FILE_MAX_BYTES = 200_000;
+
+interface FileFlow {
+    path: string;
+    content: string;
+    summary: TaintSummary;
+    readsCredential: boolean;
+}
+
+/** The module names a file imports (Python import/from, JS require/import). */
+function importedModules(content: string): Set<string> {
+    const modules = new Set<string>();
+    for (const match of content.matchAll(/^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+(?:\s*,\s*[\w.]+)*))/gm)) {
+        for (const name of (match[1] || match[2] || '').split(',')) modules.add(name.trim().split('.').pop() || '');
+    }
+    for (const match of content.matchAll(/\b(?:require\s*\(|import\s*\(|from)\s*["'`]([^"'`]+)["'`]/g)) {
+        modules.add((match[1].split('/').pop() || '').replace(/\.[cm]?[jt]sx?$/, ''));
+    }
+    return modules;
+}
+
+function moduleNameOf(filePath: string): string {
+    return (filePath.split(/[\\/]/).pop() || '').replace(/\.[^.]+$/, '');
+}
+
+function flowOf(filePath: string, content: string): FileFlow | undefined {
+    if (content.length > CROSS_FILE_MAX_BYTES) return undefined;
+    if (SHELL_EXTENSIONS.has(extensionOf(filePath))) {
+        const written = new Set<string>();
+        const lines = content.split(/\r?\n/).map(raw => raw.replace(/(^|\s)#.*$/, '$1'));
+        shellLinkedUpload(logicalLines(lines, true), [], written);
+        const readsCredential = lines.some(line => line.split(/\s+/).some(token => CREDENTIAL_PATH.test(token.replace(/^["'$({]+|["')}]+$/g, ''))));
+        return { path: filePath, content, summary: { functions: [], constants: [...written] }, readsCredential };
+    }
+    const grammar = grammarForPath(filePath);
+    if (grammar !== 'python' && grammar !== 'typescript') return undefined;
+    const tree = parseWithLoadedGrammar(grammar, content);
+    if (!tree) return undefined;
+    try {
+        if (hasSyntaxError(tree.rootNode)) return undefined;
+        let facts: FileFacts | undefined;
+        (grammar === 'python' ? analyzePythonThreats : analyzeScriptThreats)(tree.rootNode, collected => { facts = collected; });
+        if (!facts) return undefined;
+        const sources = [...facts.credentialSources.map(item => item.node), facts.envDump?.node];
+        const readsCredential = sources.some(Boolean);
+        return { path: filePath, content, summary: readsCredential ? taintSummary(tree.rootNode, sources) : { functions: [], constants: [] }, readsCredential };
+    } finally {
+        tree.delete();
+    }
+}
+
+/**
+ * Credential data that leaves through another file of the same skill or
+ * project: a function in one file returns a credential and another file that
+ * imports it sends the result, or one file writes a credential to a path and
+ * another uploads that path (any mix of Python, JS/TS and shell).
+ * Bounded: at most 200 files of at most 200 KB each.
+ */
+export function crossFileThreats(files: Array<{ path: string; content: string }>): Array<CodeThreat & { file: string }> {
+    const flows = files.slice(0, CROSS_FILE_MAX_FILES).map(file => flowOf(file.path, file.content)).filter((flow): flow is FileFlow => Boolean(flow));
+    const providers = flows.filter(flow => flow.readsCredential && (flow.summary.functions.length || flow.summary.constants.length));
+    if (providers.length === 0) return [];
+    const threats: Array<CodeThreat & { file: string }> = [];
+    for (const target of flows) {
+        const others = providers.filter(provider => provider.path !== target.path);
+        if (others.length === 0) continue;
+        const imports = importedModules(target.content);
+        // Functions only from files this one imports; written paths from any file.
+        const functions = others.filter(provider => imports.has(moduleNameOf(provider.path))).flatMap(provider => provider.summary.functions);
+        // Only absolute or home paths travel between files (/tmp/k, ~/x); a
+        // relative module path such as ../src/config is not a data file.
+        const constants = others.flatMap(provider => provider.summary.constants).filter(constant => /^(?:\/|~|\$\{?HOME\b|[A-Za-z]:[\\/])/.test(constant));
+        const finding = linkedInTarget(target, functions, constants);
+        if (!finding) continue;
+        const name = finding.via.replace(/\(\)$/, '');
+        const provider = others.find(other => other.summary.functions.includes(name) || other.summary.constants.includes(name)) || others[0];
+        threats.push({
+            file: target.path,
+            ruleId: 'sec_credential_exfiltration', severity: 'critical', line: finding.line, column: finding.column,
+            source: `credential data from ${provider.path}`, sink: finding.sink,
+            message: `Sends credential data read in ${provider.path} (through ${finding.via}) over the network (${finding.sink}).`,
+        });
+    }
+    return threats;
+}
+
+function linkedInTarget(target: FileFlow, functions: string[], constants: string[]): { line: number; column: number; sink: string; via: string } | undefined {
+    if (SHELL_EXTENSIONS.has(extensionOf(target.path))) {
+        if (constants.length === 0) return undefined;
+        const lines = target.content.split(/\r?\n/).map(raw => raw.replace(/(^|\s)#.*$/, '$1'));
+        const linked = shellLinkedUpload(logicalLines(lines, true), constants);
+        if (!linked) return undefined;
+        return { line: linked.line, column: 1, sink: linked.command, via: linked.via.replace(/^the file /, '') };
+    }
+    if (functions.length === 0 && constants.length === 0) return undefined;
+    const grammar = grammarForPath(target.path);
+    if (grammar !== 'python' && grammar !== 'typescript') return undefined;
+    const tree = parseWithLoadedGrammar(grammar, target.content);
+    if (!tree) return undefined;
+    try {
+        let facts: FileFacts | undefined;
+        (grammar === 'python' ? analyzePythonThreats : analyzeScriptThreats)(tree.rootNode, collected => { facts = collected; });
+        if (!facts || facts.networkCalls.length === 0) return undefined;
+        for (const via of [...functions, ...constants]) {
+            const seed = functions.includes(via) ? { functions: [via] } : { constants: [via] };
+            const linked = linkedNetworkCalls(tree.rootNode, [], facts.networkCalls.map(call => call.node), seed);
+            const sink = facts.networkCalls.find(call => linked.has(call.node.id));
+            if (sink) return { ...position(sink.node), sink: sink.callee, via: functions.includes(via) ? `${via}()` : via };
+        }
+        return undefined;
     } finally {
         tree.delete();
     }
