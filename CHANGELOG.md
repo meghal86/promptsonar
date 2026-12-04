@@ -21,6 +21,22 @@ that made the GitHub Action miss MCP configs. See the
   by another file that imports it, or written to a path in one file and
   uploaded from that path in another (Python, JS/TS and shell in any mix), is
   CRITICAL. Bounded: 200 files of 200 KB.
+- **One evaluator for every surface.** The CLI, GitHub Action, dashboard
+  upload, `repo --closure` and the web link scanner now share the decisions
+  that had drifted (which files are MCP configs; the cross-file credential
+  flow pass, previously CLI-only). A golden corpus checks all of them in
+  their own test suites. Editors also audit `claude_desktop_config.json`.
+- **Concealment in eight more languages**: `sec_user_concealment` matches the
+  same instructions in Chinese, Russian, Japanese, Arabic, Spanish,
+  Portuguese, French and German.
+- **JS shorthand properties** (`fetch(url, { body })`) now carry data flow.
+- **Benchmark protocol**: per-run completion states, tool versions and dataset
+  hashes; `manifest.py` commits to a set before scoring and `--manifest`
+  refuses a changed one; `--expect-version` pins comparators;
+  `score_by_family.py` counts near-copies once; a split-file round.
+- **CI**: third-party actions pinned to commit SHAs (checked by
+  `release:hygiene`, updated by Dependabot); the committed Action bundle check
+  includes newly generated files.
 - **New rule `sec_persistence`**: cron jobs, hard-coded keys added to
   `authorized_keys`, macOS launch items, and network fetches appended to shell
   start-up files.

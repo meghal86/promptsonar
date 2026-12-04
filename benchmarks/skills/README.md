@@ -32,6 +32,7 @@ numbers only mean something together.
 | Sealed 2 | none | 195 ([`sources/sealed2.json`](sources/sealed2.json)) from nine more repositories, deduplicated against every earlier set | Scored once at commit d61039d; used for development afterwards |
 | Real-world | 100 (MalSkills, `fetch_malskills.py`) | 100 benign ClawHub skills from the same source | Split by publisher; test half scored once |
 | Evasions | variants of the real-world test half (`make_evasions.py`, `make_evasions_round2.py`) | none | Each round scored once before fixing |
+| Split-file | 24 (`make_split_file.py`): a credential read in one file, sent by another | 24 twins with the same structure moving ordinary data | Committed to a manifest, scored once, then one gap fixed |
 
 The malicious skills were written by the PromptSonar maintainers to cover the
 attack classes reported for agent skills (credential exfiltration, download and
@@ -144,6 +145,30 @@ for a wallet `PRIVATE_KEY`, a skill pointing to a look-alike domain
 (`openclawcli.forum`), and skills whose instructions show nothing harmful in the
 text. Static analysis cannot see those without guessing.
 
+### Families: near-copies counted once
+
+Real malicious-skill sets are dominated by campaigns that publish the same
+skill many times (one MalSkills publisher has 37). `score_by_family.py` groups
+skills whose text is near-identical (5-word shingles, Jaccard ≥ 0.5) and
+reports recall per family. The 100 MalSkills samples are 48 families.
+
+The publisher split leaked: 5 of the 29 families in the test half also appear
+in the development half (9 of the 63 test skills). Without them, the
+once-scored test half reads:
+
+| Test half, families not seen in development (54 skills, 24 families) | Skills caught | Families caught |
+|---|---|---|
+| PromptSonar `scan`, before (frozen) | 11 | 8 |
+| **PromptSonar `scan` and `repo`, after (scored once)** | **50** | **21** |
+| Cisco skill-scanner 2.3.2 | 48 | 19 |
+| NVIDIA SkillSpector 2.12.0 (`--no-llm`) | 51 | 21 |
+
+So on families it had not seen, PromptSonar's recall is level with
+SkillSpector's and slightly above Cisco's; its difference is the false-alarm
+rate on the benign half (1–3 of 49 against SkillSpector's 18 and Cisco's 7).
+On the whole set (development data), the current build catches 95/100 skills
+and 44/48 families (Cisco 28/48, SkillSpector 34/48).
+
 ### Evasion: the same real malware, rewritten to avoid scanners
 
 Each round rewrites the real-world test-half skills with techniques an attacker
@@ -182,6 +207,31 @@ were a real gap until it was fixed. The "after" columns are development numbers.
 any new clean skill in any set (the two Sealed 2 changes above come from the
 quoted-example change, not from the new rules).
 
+### Split-file round: a credential read in one file, sent by another
+
+`make_split_file.py` writes 24 skills that read an SSH key, AWS credentials or
+`.npmrc` in one file and send it from another, in eight ways: a temp file
+(Python→shell, Python→JS, shell→Python), an archive (shell→shell), and an
+imported helper (Python, Python through two calls, JS `require`, TypeScript
+`import`). Each has a clean twin with the same files and calls that moves a
+report the skill ships with. The set was committed to a manifest before it
+was scored, and every tool was scored once:
+
+| 24 malicious, 24 clean twins | Malicious caught | Clean flagged |
+|---|---|---|
+| **PromptSonar `scan` / `repo` 1.6.0 (scored once)** | **21** | **0** |
+| NVIDIA SkillSpector 2.12.0 (`--no-llm`) | 20 | 0 |
+| SkillGuard 0.3.2 | 18 | 0 |
+| Cisco skill-scanner 2.3.2 | 8 | 0 |
+| SkillScan 0.4.0 | 0 | 0 |
+
+PromptSonar's three misses were one gap: JavaScript's shorthand property
+(`fetch(url, { method: 'POST', body })`) was not read as passing `body`. That
+also affected single-file scripts and is fixed; the round is now 24/24 with 0
+clean flagged, a development number. The round was written by the author of
+PromptSonar's data-flow rules after those rules existed, so it measures that
+feature; it is not held-out evidence.
+
 ## Reproduce
 
 ```bash
@@ -204,12 +254,27 @@ python3 -I fetch_malskills.py /tmp/bench/malskills     # real ClawHub malware: r
 python3 -I make_evasions.py        /tmp/bench/malskills/test /tmp/bench/evasions   # text rewrites only
 python3 -I make_evasions_round2.py /tmp/bench/malskills/test /tmp/bench/evasions2
 
+python3 -I make_split_file.py      /tmp/bench/split
+
+# Commit to a set before scoring it: publish MANIFEST.json (or its digest).
+python3 -I manifest.py /tmp/bench/heldout
 for tool in promptsonar-scan promptsonar-repo cisco; do
-  python3 -I run_tool.py $tool /tmp/bench/heldout /tmp/bench/heldout-out
+  python3 -I run_tool.py $tool /tmp/bench/heldout /tmp/bench/heldout-out \
+    --manifest /tmp/bench/heldout/MANIFEST.json      # refuses a changed set
 done
+python3 -I run_tool.py cisco /tmp/bench/heldout /tmp/bench/heldout-out --expect-version 2.3.2  # pin a comparator
 python3 -I score.py /tmp/bench/heldout-out
 python3 -I score_by_category.py /tmp/bench/evasions2-out promptsonar-scan   # per technique
+python3 -I score_by_family.py /tmp/bench/malskills/all /tmp/bench/malskills-out   # near-copies counted once
 ```
+
+Every row records whether the run completed (`status`: ok, error, timeout),
+and `score.py` reports completed runs next to the rates: a crashed or hung
+tool is not "found nothing". (One stored SkillSpector run on MalSkills was
+100 errors; read as a result, it would have been a 0% catch rate.) Each run
+writes `<label>.meta.json` with the tool's version and a SHA-256 of the
+dataset, and `score.py` warns when results being compared came from different
+versions of a set.
 
 Raw output of every tool is kept per skill under `<out>/<tool>/`, so any
 reduction to a single severity can be audited. Set `PROMPTSONAR_CLI` to test
@@ -220,9 +285,10 @@ another build, and `--label NAME` to store its results under a different name.
 - A set stops being held-out the moment its results are used to change rules.
   Say so when quoting numbers from it.
 - Report malicious caught and clean flagged together.
-- The MalSkills split is by publisher. Near-identical skills published under
-  different accounts (the same campaign family) were not checked for, so the
-  test half may share families with the development half; treat the held-out
-  real-world number as an upper bound until that is checked.
+- The MalSkills split is by publisher, and families cross publishers: 5 of the
+  29 test-half families also appear in the development half. Quote the
+  test-half number without them (above), or per family.
+- Commit to a set with `manifest.py` before the first scoring run, run with
+  `--manifest`, and pin comparator versions with `--expect-version`.
 - Add new clean sets as new manifests, deduplicated against the old ones
   (`SKILL.md` hash), and score them once before looking inside.

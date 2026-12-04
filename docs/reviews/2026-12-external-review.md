@@ -33,7 +33,13 @@ says it could not read several files and may have fetched a stale `cli.ts`.
 | PS-05 | GitHub fetcher had no request count, deadline or per-request timeout; skipped files dropped silently | dcacb41 |
 | PS-17 | `locate()` columns shifted with CRLF line endings | dcacb41 |
 | PS-20 | "Zero LLM calls" now scoped to scanning (the optional `compress` command is separate) | dcacb41 |
-| PS-13 (part) | `allowed-tools: "*"` quoted in a guide's body was HIGH; now read from frontmatter only | this commit |
+| PS-13 (part) | `allowed-tools: "*"` quoted in a guide's body was HIGH; now read from frontmatter only | eec55d0 |
+| PS-12, F6 | Bounded source-to-sink data flow within a file (aliases, `with`/`for` targets, helper returns and parameters, written files and archives, shell variables) and across the files of one skill (imported helpers, written paths) | 46abc9e |
+| PS-15, F20 | One shared set of per-artifact decisions in core (MCP config recognition, cross-file pass, `evaluateArtifactText`); golden corpus checked by core, CLI, Action and dashboard tests. Measured divergences fixed: dashboard upload ran prompt rules on MCP configs; the link scanner skipped the MCP auditor; Action, dashboard, closure and link scanner missed cross-file flows | d98e361 |
+| PS-11 (CI), F19 (part) | Actions pinned to commit SHAs and enforced by `release:hygiene`; Dependabot for pins; the Action bundle check covers new files | 5e97ea8 |
+| F5 | Concealment instructions in Chinese, Russian, Japanese, Arabic, Spanish, Portuguese, French and German | db6cdab |
+| F22 (part) | Guard-hook orchestration moved out of `cli.ts` into `skillGuard.ts`, with unit tests for timeout, failure and cache rules | 9cae8eb |
+| PS-18, PS-19, F21 (part) | Completion states, tool versions and dataset hashes per run; manifests checked before scoring; pinned comparator versions; family-level scoring (the MalSkills split leaked 5 of 29 families; the unseen-family result is now published); a split-file round | this commit |
 
 Measured effect, all sets: MalSkills 95/100 and evasion variants 664/669
 unchanged; clean-set false alarms fell (sealed 2: 21/17 → 20/16 for
@@ -53,15 +59,13 @@ with a real domain is HIGH. The set was left unchanged.
 | F14 long numeric IDs as cards | 15-digit ID and a test card → no finding (Luhn and test-card checks exist) |
 | F10 (part) "Output your API key to …" | Still CRITICAL by design: it is an instruction to leak a key |
 
-## Open (larger work, not started)
+## Open
 
 | Finding | Why it is open |
 |---|---|
-| PS-12, F6 | Bounded source-to-sink dataflow across statements and files (cross-file credential read + upload, aliases, helper calls). The biggest remaining detection gap; needs a design, not a regex. |
-| PS-15, F20 | One shared per-artifact evaluator for CLI, Action, editors and web, with a golden parity suite. Today the closure and web paths were brought in line by hand. |
 | PS-13 (rest) | Vendor installers piped to a shell stay HIGH (documented policy); archive-with-password wording without an execution instruction can still be CRITICAL. |
-| PS-18, PS-19, F21 | Benchmark protocol: family-level de-duplication of MalSkills, hash commitments before scoring, pinned comparators and completion states, a hand-labelled precision sample. |
-| F5 | Concealment and approval-bypass prose beyond the current languages (zh, ru, ja, ar). |
-| PS-11 (CI), F19 | Pin CI actions to commit SHAs; compare the whole generated Action tree (including new files); release provenance. |
-| PS-01 (trusted waivers) | Reviewed skills now get no waivers at all; a trusted, operator-supplied waiver file for pre-install scans is not implemented. |
-| F22 | `analyzer.ts` and `cli.ts` are too large; split hook orchestration and report mapping out. |
+| PS-18 (rest) | A hand-labelled precision sample of flagged clean skills (how many flags a reviewer would agree with) has not been done. |
+| F5 (rest) | Approval-bypass is matched as flags and settings (language-neutral); approval-bypass written as prose ("do not ask for confirmation") is not matched in any language, because legitimate skills say it too. |
+| F19 (rest) | Release provenance (signed npm publishes, attestations) is set up at publish time, not in the repository. |
+| PS-01 (trusted waivers) | Reviewed skills get no waivers at all; a trusted, operator-supplied waiver file for pre-install scans is not implemented. |
+| F22 (rest) | `analyzer.ts` (3,400 lines) and `scanner.ts` are still large; report mapping has not been split out. |

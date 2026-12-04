@@ -67027,6 +67027,8 @@ var require_taint = __commonJS({
             found = true;
           else if (node.type === "identifier" && names.has(node.text) && !isAttributeName(node))
             found = true;
+          else if (node.type === "shorthand_property_identifier" && names.has(node.text))
+            found = true;
           else if ((node.type === "string" || node.type === "string_fragment" || node.type === "string_content") && constants3.has(stripQuotes(node.text)) && !isModuleSpecifier(node))
             found = true;
           else if ((node.type === "call" || node.type === "call_expression") && functions.has(calleeName(node)))

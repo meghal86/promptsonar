@@ -85,6 +85,11 @@ where other tools do better.
 | Published clean skills flagged, sealed set 2 (195) | **19 (9.7%)** | 29 (14.9%) | — | commit d61039d |
 | Seconds per skill | **~0.3** | ~5–7 | ~10 | |
 
+Five of the 29 malware families in that held-out half also appear in the
+development half. Counting only the 24 unseen families (54 skills), the same
+run caught 50 (PromptSonar), 48 (Cisco) and 51 (SkillSpector): recall is level,
+and the difference is false alarms.
+
 The same malware rewritten to avoid scanners (base64 split across variables,
 gzip, hex escapes, `${IFS}`, `c\url`, PowerShell `-EncodedCommand` and other
 tricks) got past PromptSonar 29% and then 56% of the time in two rounds, each
@@ -92,6 +97,10 @@ scored before any fix. Cisco skill-scanner, never tuned on these, missed 34% and
 82%. Both rounds are now caught by PromptSonar (664 of 669 variants); those are
 development numbers, not held-out ones. A skill counts as flagged when its
 worst finding is HIGH or CRITICAL.
+
+A third round splits credential theft across two files (read in one, sent by
+another; 24 skills, 24 clean twins), scored once: PromptSonar 21/24,
+SkillSpector 20, SkillGuard 18, Cisco 8, none with a false alarm.
 
 -----
 

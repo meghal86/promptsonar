@@ -106,6 +106,8 @@ function propagate(root: any, sourceNodes: any[], seed: TaintSeed) {
             if (found) return;
             if (sources.has(node.id)) found = true;
             else if (node.type === 'identifier' && names.has(node.text) && !isAttributeName(node)) found = true;
+            // { method: 'POST', body } passes the variable `body`.
+            else if (node.type === 'shorthand_property_identifier' && names.has(node.text)) found = true;
             else if ((node.type === 'string' || node.type === 'string_fragment' || node.type === 'string_content') && constants.has(stripQuotes(node.text)) && !isModuleSpecifier(node)) found = true;
             else if ((node.type === 'call' || node.type === 'call_expression') && functions.has(calleeName(node))) found = true;
         });
