@@ -34,7 +34,9 @@ that made the GitHub Action miss MCP configs. See the
   obviously made-up credential values (`sk_live_abc123`, `secure-password-123`,
   AWS's published sample key, jwt.io's sample token) and Stripe 3-D Secure
   test cards are reported as documented examples (MEDIUM). Clean-skill flags
-  on the sealed sets fell from 37 to 22 and 20 to 13; no detection lost.
+  on the sealed sets fell from 37 to 20 and 20 to 12; no detection lost.
+  Workflow-escalation signals must now occur within 30 lines of each other, and
+  a prohibition ("do not use WebSearch") no longer reads as an untrusted source.
 - **JS shorthand properties** (`fetch(url, { body })`) now carry data flow.
 - **Benchmark protocol**: per-run completion states, tool versions and dataset
   hashes; `manifest.py` commits to a set before scoring and `--manifest`

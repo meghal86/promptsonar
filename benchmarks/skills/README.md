@@ -119,8 +119,8 @@ the sealed sets (57) was labelled by hand in
 reviewer would act on, 6 were defensible under the documented installer
 policy, and 49 were false alarms (whole-file findings on documentation 18,
 email addresses 16, made-up credential values 10, attack wording in
-security-teaching text 5). Fixing the email and made-up-credential causes cut
-`scan` flags from 37 to 22 (sealed 1) and 20 to 13 (sealed 2), with no
+security-teaching text 5). Fixing those causes and making one rule's signals local cut
+`scan` flags from 37 to 20 (sealed 1) and 20 to 12 (sealed 2), with no
 malicious detection lost; those are development numbers.
 
 ### Real-world malicious skills (MalSkills, ClawHub 2026)

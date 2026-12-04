@@ -64,7 +64,7 @@ with a real domain is HIGH. The set was left unchanged.
 | Finding | Why it is open |
 |---|---|
 | PS-13 (rest) | Vendor installers piped to a shell stay HIGH (documented policy); archive-with-password wording without an execution instruction can still be CRITICAL. |
-| PS-18 (rest) | Hand-labelled sample done (2 of 57 sealed-set flags were findings a reviewer would act on; email and made-up-credential causes fixed). Still open: whole-file findings on documentation and attack wording in security-teaching skills (23 of the 49 false alarms). |
+| PS-18 (rest) | Hand-labelled sample done (2 of 57 sealed-set flags were findings a reviewer would act on; email, made-up-credential, run-time-value and distant-signal causes fixed; sealed-set `scan` flags 37 → 20 and 20 → 12). Still open: MCP and agent documentation describing auto-approval or autonomous agents, and attack wording in security-teaching skills. |
 | F5 (rest) | Approval-bypass is matched as flags and settings (language-neutral); approval-bypass written as prose ("do not ask for confirmation") is not matched in any language, because legitimate skills say it too. |
 | F19 (rest) | Release provenance (signed npm publishes, attestations) is set up at publish time, not in the repository. |
 | PS-01 (trusted waivers) | Reviewed skills get no waivers at all; a trusted, operator-supplied waiver file for pre-install scans is not implemented. |

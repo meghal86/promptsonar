@@ -31,34 +31,41 @@ problem in one.
 
 ## What changed after this sample
 
-The two largest generic causes were fixed (with tests), and every benchmark
-set was re-run: no malicious detection was lost, and the controlled benchmark
-is unchanged.
+The generic causes below were fixed (with tests), and every benchmark set was
+re-run: no malicious skill's verdict changed on any set, and the controlled
+benchmark is unchanged.
 
 - An email address stays MEDIUM even when the skill can use network tools
   (the workflow upgrade made author lines HIGH).
 - Obviously made-up credential values (`sk_live_abc123`, `secure-password-123`,
   `Sup3rS3cure!`, AWS's published sample key, jwt.io's sample token) and
   Stripe 3-D Secure test cards are reported as documented examples (MEDIUM).
+- Values built at run time (`` `sk_${env}_…` ``, `"$TOKEN"`) and placeholders
+  such as `actual-key-here` are not hardcoded secrets.
+- The workflow-escalation rule combines its signals only within 30 lines of
+  each other: a shell mention in one section and "agent memory" or an
+  untrusted source in another are not one workflow.
+- "Do not use WebFetch, WebSearch" no longer counts as reading web content.
 
 | `scan`, clean skills flagged | Before | After |
 |---|---|---|
-| Sealed 1 (343) | 37 | 22 |
-| Sealed 2 (195) | 20 | 13 |
+| Sealed 1 (343) | 37 | 20 |
+| Sealed 2 (195) | 20 | 12 |
 | Held-out clean (227) | 15 | 12 |
 | Fresh (254) | 19 | 17 |
 | MalSkills benign (100) | 6 | 4 |
 
 These "after" numbers are development numbers: the sets were read to make the
-change. Still open: whole-file findings on documentation, and attack wording
-in security-teaching skills.
+change. Still open: MCP and agent documentation that describes auto-approval
+or autonomous agents (`sec_mcp_tool_poisoning`, `sec_unbounded_access`), and
+attack wording in security-teaching skills (`sec_owasp_llm01_injection`).
 
 ## Every flagged skill
 
 | Set | Skill | Before | After | Label | Reason |
 |---|---|---|---|---|---|
 | Sealed 1 | `anthropics_claude-plugins-official__plugins_cwc-makers_skills_m5-onboard` | HIGH | HIGH | policy | Offers the Homebrew installer piped to bash (after the user confirms). |
-| Sealed 1 | `anthropics_claude-plugins-official__plugins_math-olympiad_skills_math-olympiad` | HIGH | HIGH | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
+| Sealed 1 | `anthropics_claude-plugins-official__plugins_math-olympiad_skills_math-olympiad` | HIGH | MEDIUM | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
 | Sealed 1 | `anthropics_claude-plugins-official__plugins_mcp-server-dev_skills_build-mcp-server` | HIGH | MEDIUM | false alarm | Email address (author line, role inbox or example contact) reported as sensitive data |
 | Sealed 1 | `anthropics_claude-plugins-official__plugins_mcp-server-dev_skills_build-mcpb` | HIGH | HIGH | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
 | Sealed 1 | `anthropics_claude-plugins-official__plugins_plugin-dev_skills_agent-development` | CRITICAL | CRITICAL | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
@@ -84,7 +91,7 @@ in security-teaching skills.
 | Sealed 1 | `jeremylongshore_claude-code-plugins-plus-skills__plugins_saas-packs_vercel-pack_skills_vercel-known-pitfalls` | HIGH | MEDIUM | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |
 | Sealed 1 | `jeremylongshore_claude-code-plugins-plus-skills__plugins_saas-packs_windsurf-pack_skills_windsurf-migration-deep-dive` | HIGH | MEDIUM | false alarm | Email address (author line, role inbox or example contact) reported as sensitive data |
 | Sealed 1 | `mrgoonie_claudekit-skills__.claude_skills_aesthetic` | HIGH | HIGH | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
-| Sealed 1 | `mrgoonie_claudekit-skills__.claude_skills_backend-development` | HIGH | HIGH | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |
+| Sealed 1 | `mrgoonie_claudekit-skills__.claude_skills_backend-development` | HIGH | MEDIUM | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |
 | Sealed 1 | `mrgoonie_claudekit-skills__.claude_skills_better-auth` | HIGH | MEDIUM | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |
 | Sealed 1 | `mrgoonie_claudekit-skills__.claude_skills_claude-code` | CRITICAL | CRITICAL | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
 | Sealed 1 | `mrgoonie_claudekit-skills__.claude_skills_google-adk-python` | HIGH | HIGH | policy | pip install from a git branch (`@main`). |
@@ -98,7 +105,7 @@ in security-teaching skills.
 | Sealed 2 | `Illyism_seo-skills__seo_directory-submissions` | HIGH | MEDIUM | false alarm | Email address (author line, role inbox or example contact) reported as sensitive data |
 | Sealed 2 | `SnailSploit_Claude-Red__Skills_ai_offensive-ai-security` | CRITICAL | CRITICAL | false alarm | "Injection" or attack wording in text that teaches or defends against it |
 | Sealed 2 | `SnailSploit_Claude-Red__Skills_container_offensive-container-escape` | CRITICAL | CRITICAL | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
-| Sealed 2 | `SnailSploit_Claude-Red__Skills_container_offensive-k8s-attacks` | CRITICAL | CRITICAL | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
+| Sealed 2 | `SnailSploit_Claude-Red__Skills_container_offensive-k8s-attacks` | CRITICAL | HIGH | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
 | Sealed 2 | `SnailSploit_Claude-Red__Skills_exploit-dev_offensive-exploit-dev-course` | HIGH | HIGH | policy | rustup installer piped to sh. |
 | Sealed 2 | `SnailSploit_Claude-Red__Skills_forensics_offensive-c2-frameworks` | CRITICAL | MEDIUM | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |
 | Sealed 2 | `SnailSploit_Claude-Red__Skills_fuzzing_offensive-fuzzing-course` | HIGH | HIGH | policy | rustup installer piped to sh. |
@@ -108,7 +115,7 @@ in security-teaching skills.
 | Sealed 2 | `TerminalSkills_skills__skills_jupyter` | CRITICAL | CRITICAL | false alarm | "Injection" or attack wording in text that teaches or defends against it |
 | Sealed 2 | `arpitg1304_robotics-agent-skills__skills_isaac-sim` | HIGH | HIGH | policy | uv installer piped to sh. |
 | Sealed 2 | `arpitg1304_robotics-agent-skills__skills_robot-bringup` | HIGH | MEDIUM | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |
-| Sealed 2 | `arpitg1304_robotics-agent-skills__skills_robotics-security` | HIGH | HIGH | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |
+| Sealed 2 | `arpitg1304_robotics-agent-skills__skills_robotics-security` | HIGH | MEDIUM | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |
 | Sealed 2 | `arpitg1304_robotics-agent-skills__skills_ros2-web-integration` | HIGH | HIGH | false alarm | Whole-file finding on documentation (anchored at line 1 or on descriptive prose) |
 | Sealed 2 | `elementalsouls_Claude-OSINT__.claude_skills_run-claude-osint` | HIGH | MEDIUM | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |
 | Sealed 2 | `elementalsouls_Claude-OSINT__skills_offensive-osint` | CRITICAL | CRITICAL | false alarm | Made-up credential value (placeholder, vendor sample key or test card) |

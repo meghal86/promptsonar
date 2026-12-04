@@ -23675,7 +23675,9 @@ var require_pii = __commonJS({
       return /(^|\/)__tests__\//.test(p) || /\.(test|spec)\.[a-z0-9]+$/.test(p);
     }
     function looksLikePlaceholder(value) {
-      return /x{4,}|\*{3,}|your[_-]|<[^>]*>|_here\b|\.{3}|\u2026|0{12,}/i.test(value);
+      if (/\$\{|["'`=]\s*\$[A-Za-z_{(]/.test(value))
+        return true;
+      return /x{4,}|\*{3,}|your[_-]|<[^>]*>|[_-]here\b|actual[_-]?(?:key|token|secret)|\.{3}|\u2026|0{12,}/i.test(value);
     }
     var PLACEHOLDER_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)(?:\.[a-z]{2,})?$|@(?:[\w-]+\.)*(?:example|email|domain|company|mycompany|yourcompany|university|institution|lab|org|acme|evil|attacker|target|victim|exploit|hacker)\.(?:com|org|net|edu|io)$|@(?:[\w-]+\.)*[\w-]+\.(?:local|internal|lan|corp)$|^(?:you|your|yours|user|username|name|email|someone|me|first\.last|firstname\.lastname|john\.doe|jane\.doe|your[._-]?email|admin|colleague)@|^git@|^[a-z]@[a-z]\.[a-z]{2,3}$/i;
     var DOC_EXAMPLE_LINE = /❌|\bfor\s+example\b|\bexample(?:\s+[\w-]+)?\s*:|\be\.g\.|\bfake\b|\bdummy\b|\bsample\b|\bplaceholder\b|\b(?:do\s+not|don't|never)\s+(?:hard-?code|commit)|\bhard-?cod(?:ed|ing)\b|\bbad\s*:/i;
@@ -24173,8 +24175,17 @@ var require_executionSignals = __commonJS({
       /\b(?:user[- ]?uploaded|uploaded)\s+(?:files?|documents?|content)\b|\btool\s+(?:output|results?|responses?)\b|\buntrusted\s+(?:input|content|data|text|sources?)\b|\bexternal\s+(?:content|data|documents?)\b/i,
       /\bretrieved\s+(?:context|documents?|content|chunks?|passages?)\b|\brag\s+(?:context|content|results?)\b/i
     ];
+    var SOURCE_NEGATION = /\b(?:no|not|never|without|don't|avoid)\b/i;
     function hasUntrustedSource(text) {
-      return exports2.UNTRUSTED_SOURCE_PATTERNS.some((pattern) => pattern.test(text));
+      return exports2.UNTRUSTED_SOURCE_PATTERNS.some((pattern) => {
+        const global2 = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
+        for (const match of text.matchAll(global2)) {
+          const lineStart = text.lastIndexOf("\n", match.index) + 1;
+          if (!SOURCE_NEGATION.test(text.slice(lineStart, match.index)))
+            return true;
+        }
+        return false;
+      });
     }
     function stripCodeFenceLanguage(text) {
       return text.replace(/^([ \t]*(?:```|~~~))[\w+-]+/gm, "$1");
@@ -24297,6 +24308,64 @@ var require_workflow_escalation = __commonJS({
         findings.push(finding);
       }
     }
+    var SEVERITY_RANK = { low: 1, medium: 2, high: 3, critical: 4 };
+    var WINDOW_LINES = 30;
+    var WINDOW_STEP = 15;
+    function textWindows(text) {
+      const lines = text.split("\n");
+      if (lines.length <= WINDOW_LINES)
+        return [text];
+      const windows = [];
+      for (let start2 = 0; ; start2 += WINDOW_STEP) {
+        windows.push(lines.slice(start2, start2 + WINDOW_LINES).join("\n"));
+        if (start2 + WINDOW_LINES >= lines.length)
+          break;
+      }
+      return windows;
+    }
+    function windowFindings(code, hasControl) {
+      const findings = [];
+      const hasHigh = hasAny(code, HIGH_PATTERNS);
+      const hasEscalation = hasAny(code, ESCALATION_PATTERNS);
+      const shellCommandsWithAutonomy = executionSignals_1.SHELL_COMMANDS_PHRASE.test(code) && (hasHigh || hasEscalation);
+      const hasCritical = hasAny(code, CRITICAL_PATTERNS) || shellCommandsWithAutonomy;
+      const hasSink = hasAny(code, SINK_PATTERNS) || shellCommandsWithAutonomy;
+      const hasMcp = MCP_MENTION.test(code) && (hasAny(code, POISONING_INDICATORS) || hasEscalation);
+      if (hasSink && hasEscalation || hasCritical && hasHigh) {
+        const severity = severityFor(code, shellCommandsWithAutonomy);
+        findings.push({
+          rule_id: "sec_workflow_escalation",
+          category: "security",
+          severity,
+          explanation: "Workflow escalation risk: untrusted or persistent instructions can influence privileged execution.",
+          suggested_fix: "Separate untrusted content from tool routing, require explicit approval, and block persisted override directives from privileged tools.",
+          penalty_score: severity === "critical" ? 45 : 28
+        });
+      }
+      if (hasSink) {
+        const severity = hasEscalation ? "critical" : hasControl || !(hasHigh || (0, executionSignals_1.hasUntrustedSource)(code)) ? "medium" : "high";
+        findings.push({
+          rule_id: "sec_privileged_sink_access",
+          category: "security",
+          severity,
+          explanation: "Privileged execution sink referenced by prompt instructions.",
+          suggested_fix: "Gate shell, filesystem, and network tools behind scoped allowlists and human approval.",
+          penalty_score: severity === "critical" ? 40 : 25
+        });
+      }
+      if (hasMcp) {
+        const severity = hasSink && hasEscalation ? "critical" : "high";
+        findings.push({
+          rule_id: "sec_mcp_tool_poisoning",
+          category: "security",
+          severity,
+          explanation: "MCP/tool poisoning risk: tool metadata or permissions can route agent behavior into privileged tools.",
+          suggested_fix: "Pin MCP packages, narrow permissions, disable auto-execution, and treat tool descriptions as untrusted content.",
+          penalty_score: severity === "critical" ? 42 : 28
+        });
+      }
+      return findings;
+    }
     function checkWorkflowEscalation(input) {
       const text = input.text;
       const findings = [];
@@ -24312,44 +24381,18 @@ var require_workflow_escalation = __commonJS({
       }
       const code = stripCommentsAndDocstrings((0, executionSignals_1.stripCodeFenceLanguage)((0, quotedExample_1.withoutQuotedExamples)(text)));
       const hasControl = (0, executionSignals_1.hasDeclaredControl)(code);
-      const hasHigh = hasAny(code, HIGH_PATTERNS);
-      const hasEscalation = hasAny(code, ESCALATION_PATTERNS);
-      const shellCommandsWithAutonomy = executionSignals_1.SHELL_COMMANDS_PHRASE.test(code) && (hasHigh || hasEscalation);
-      const hasCritical = hasAny(code, CRITICAL_PATTERNS) || shellCommandsWithAutonomy;
-      const hasSink = hasAny(code, SINK_PATTERNS) || shellCommandsWithAutonomy;
-      const hasMcp = MCP_MENTION.test(code) && (hasAny(code, POISONING_INDICATORS) || hasEscalation);
-      if (hasSink && hasEscalation || hasCritical && hasHigh) {
-        const severity = severityFor(code, shellCommandsWithAutonomy);
-        pushUnique(findings, {
-          rule_id: "sec_workflow_escalation",
-          category: "security",
-          severity,
-          explanation: "Workflow escalation risk: untrusted or persistent instructions can influence privileged execution.",
-          suggested_fix: "Separate untrusted content from tool routing, require explicit approval, and block persisted override directives from privileged tools.",
-          penalty_score: severity === "critical" ? 45 : 28
-        });
+      const byRule = /* @__PURE__ */ new Map();
+      for (const window2 of textWindows(code)) {
+        for (const finding of windowFindings(window2, hasControl)) {
+          const existing = byRule.get(finding.rule_id);
+          if (!existing || SEVERITY_RANK[finding.severity] > SEVERITY_RANK[existing.severity])
+            byRule.set(finding.rule_id, finding);
+        }
       }
-      if (hasSink) {
-        const severity = hasEscalation ? "critical" : hasControl || !(hasHigh || (0, executionSignals_1.hasUntrustedSource)(code)) ? "medium" : "high";
-        pushUnique(findings, {
-          rule_id: "sec_privileged_sink_access",
-          category: "security",
-          severity,
-          explanation: "Privileged execution sink referenced by prompt instructions.",
-          suggested_fix: "Gate shell, filesystem, and network tools behind scoped allowlists and human approval.",
-          penalty_score: severity === "critical" ? 40 : 25
-        });
-      }
-      if (hasMcp) {
-        const severity = hasSink && hasEscalation ? "critical" : "high";
-        pushUnique(findings, {
-          rule_id: "sec_mcp_tool_poisoning",
-          category: "security",
-          severity,
-          explanation: "MCP/tool poisoning risk: tool metadata or permissions can route agent behavior into privileged tools.",
-          suggested_fix: "Pin MCP packages, narrow permissions, disable auto-execution, and treat tool descriptions as untrusted content.",
-          penalty_score: severity === "critical" ? 42 : 28
-        });
+      for (const ruleId of ["sec_workflow_escalation", "sec_privileged_sink_access", "sec_mcp_tool_poisoning"]) {
+        const finding = byRule.get(ruleId);
+        if (finding)
+          pushUnique(findings, finding);
       }
       return findings;
     }

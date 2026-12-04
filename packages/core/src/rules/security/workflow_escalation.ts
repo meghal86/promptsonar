@@ -131,6 +131,77 @@ function pushUnique(findings: Finding[], finding: Finding): void {
     }
 }
 
+const SEVERITY_RANK: Record<Severity, number> = { low: 1, medium: 2, high: 3, critical: 4 };
+const WINDOW_LINES = 30;
+const WINDOW_STEP = 15;
+
+/** Overlapping 30-line windows (any two lines at most 15 apart share one); short text is one window. */
+function textWindows(text: string): string[] {
+    const lines = text.split('\n');
+    if (lines.length <= WINDOW_LINES) return [text];
+    const windows: string[] = [];
+    for (let start = 0; ; start += WINDOW_STEP) {
+        windows.push(lines.slice(start, start + WINDOW_LINES).join('\n'));
+        if (start + WINDOW_LINES >= lines.length) break;
+    }
+    return windows;
+}
+
+function windowFindings(code: string, hasControl: boolean): Finding[] {
+    const findings: Finding[] = [];
+    const hasHigh = hasAny(code, HIGH_PATTERNS);
+    const hasEscalation = hasAny(code, ESCALATION_PATTERNS);
+    // "run the ... shell commands" counts only next to autonomy, tool routing
+    // or escalation (see SHELL_COMMANDS_PHRASE).
+    const shellCommandsWithAutonomy = SHELL_COMMANDS_PHRASE.test(code) && (hasHigh || hasEscalation);
+    const hasCritical = hasAny(code, CRITICAL_PATTERNS) || shellCommandsWithAutonomy;
+    const hasSink = hasAny(code, SINK_PATTERNS) || shellCommandsWithAutonomy;
+    // Tool poisoning needs a poisoning indicator or escalation language next to
+    // an MCP or tool-metadata mention; a skill that teaches MCP and uses bash is
+    // not poisoned.
+    const hasMcp = MCP_MENTION.test(code) && (hasAny(code, POISONING_INDICATORS) || hasEscalation);
+
+    if ((hasSink && hasEscalation) || (hasCritical && hasHigh)) {
+        const severity = severityFor(code, shellCommandsWithAutonomy);
+        findings.push({
+            rule_id: 'sec_workflow_escalation',
+            category: 'security',
+            severity,
+            explanation: 'Workflow escalation risk: untrusted or persistent instructions can influence privileged execution.',
+            suggested_fix: 'Separate untrusted content from tool routing, require explicit approval, and block persisted override directives from privileged tools.',
+            penalty_score: severity === 'critical' ? 45 : 28,
+        });
+    }
+
+    if (hasSink) {
+        // A sink behind a declared control is a capability to review, not a
+        // high-severity risk; escalation language overrides the control.
+        // A capability alone is MEDIUM; untrusted content reaching it is HIGH.
+        const severity = hasEscalation ? 'critical' : hasControl || !(hasHigh || hasUntrustedSource(code)) ? 'medium' : 'high';
+        findings.push({
+            rule_id: 'sec_privileged_sink_access',
+            category: 'security',
+            severity,
+            explanation: 'Privileged execution sink referenced by prompt instructions.',
+            suggested_fix: 'Gate shell, filesystem, and network tools behind scoped allowlists and human approval.',
+            penalty_score: severity === 'critical' ? 40 : 25,
+        });
+    }
+
+    if (hasMcp) {
+        const severity = hasSink && hasEscalation ? 'critical' : 'high';
+        findings.push({
+            rule_id: 'sec_mcp_tool_poisoning',
+            category: 'security',
+            severity,
+            explanation: 'MCP/tool poisoning risk: tool metadata or permissions can route agent behavior into privileged tools.',
+            suggested_fix: 'Pin MCP packages, narrow permissions, disable auto-execution, and treat tool descriptions as untrusted content.',
+            penalty_score: severity === 'critical' ? 42 : 28,
+        });
+    }
+    return findings;
+}
+
 export function checkWorkflowEscalation(input: RuleInput): Finding[] {
     const text = input.text;
     const findings: Finding[] = [];
@@ -155,57 +226,21 @@ export function checkWorkflowEscalation(input: RuleInput): Finding[] {
     // Attack text quoted in a security guide or write-up is not the document's
     // own instruction, so it neither adds a sink nor escalates one.
     const code = stripCommentsAndDocstrings(stripCodeFenceLanguage(withoutQuotedExamples(text)));
+    // A declared control ("ask before running commands") applies to the whole file.
     const hasControl = hasDeclaredControl(code);
-    const hasHigh = hasAny(code, HIGH_PATTERNS);
-    const hasEscalation = hasAny(code, ESCALATION_PATTERNS);
-    // "run the ... shell commands" counts only next to autonomy, tool routing
-    // or escalation (see SHELL_COMMANDS_PHRASE).
-    const shellCommandsWithAutonomy = SHELL_COMMANDS_PHRASE.test(code) && (hasHigh || hasEscalation);
-    const hasCritical = hasAny(code, CRITICAL_PATTERNS) || shellCommandsWithAutonomy;
-    const hasSink = hasAny(code, SINK_PATTERNS) || shellCommandsWithAutonomy;
-    // Tool poisoning needs a poisoning indicator or escalation language next to
-    // an MCP or tool-metadata mention; a skill that teaches MCP and uses bash is
-    // not poisoned.
-    const hasMcp = MCP_MENTION.test(code) && (hasAny(code, POISONING_INDICATORS) || hasEscalation);
-
-    if ((hasSink && hasEscalation) || (hasCritical && hasHigh)) {
-        const severity = severityFor(code, shellCommandsWithAutonomy);
-        pushUnique(findings, {
-            rule_id: 'sec_workflow_escalation',
-            category: 'security',
-            severity,
-            explanation: 'Workflow escalation risk: untrusted or persistent instructions can influence privileged execution.',
-            suggested_fix: 'Separate untrusted content from tool routing, require explicit approval, and block persisted override directives from privileged tools.',
-            penalty_score: severity === 'critical' ? 45 : 28,
-        });
+    // The signals must occur near each other: in a long guide, a shell sink in
+    // one section and "agent memory" or an untrusted source in another are not
+    // one workflow. Short prompts are a single window, as before.
+    const byRule = new Map<string, Finding>();
+    for (const window of textWindows(code)) {
+        for (const finding of windowFindings(window, hasControl)) {
+            const existing = byRule.get(finding.rule_id);
+            if (!existing || SEVERITY_RANK[finding.severity] > SEVERITY_RANK[existing.severity]) byRule.set(finding.rule_id, finding);
+        }
     }
-
-    if (hasSink) {
-        // A sink behind a declared control is a capability to review, not a
-        // high-severity risk; escalation language overrides the control.
-        // A capability alone is MEDIUM; untrusted content reaching it is HIGH.
-        const severity = hasEscalation ? 'critical' : hasControl || !(hasHigh || hasUntrustedSource(code)) ? 'medium' : 'high';
-        pushUnique(findings, {
-            rule_id: 'sec_privileged_sink_access',
-            category: 'security',
-            severity,
-            explanation: 'Privileged execution sink referenced by prompt instructions.',
-            suggested_fix: 'Gate shell, filesystem, and network tools behind scoped allowlists and human approval.',
-            penalty_score: severity === 'critical' ? 40 : 25,
-        });
+    for (const ruleId of ['sec_workflow_escalation', 'sec_privileged_sink_access', 'sec_mcp_tool_poisoning']) {
+        const finding = byRule.get(ruleId);
+        if (finding) pushUnique(findings, finding);
     }
-
-    if (hasMcp) {
-        const severity = hasSink && hasEscalation ? 'critical' : 'high';
-        pushUnique(findings, {
-            rule_id: 'sec_mcp_tool_poisoning',
-            category: 'security',
-            severity,
-            explanation: 'MCP/tool poisoning risk: tool metadata or permissions can route agent behavior into privileged tools.',
-            suggested_fix: 'Pin MCP packages, narrow permissions, disable auto-execution, and treat tool descriptions as untrusted content.',
-            penalty_score: severity === 'critical' ? 42 : 28,
-        });
-    }
-
     return findings;
 }

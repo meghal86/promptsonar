@@ -50,8 +50,19 @@ export const UNTRUSTED_SOURCE_PATTERNS = [
     /\bretrieved\s+(?:context|documents?|content|chunks?|passages?)\b|\brag\s+(?:context|content|results?)\b/i,
 ];
 
+// "Do not use WebSearch", "no web access", "never fetch the page": a
+// prohibition earlier on the same line rules the source out.
+const SOURCE_NEGATION = /\b(?:no|not|never|without|don't|avoid)\b/i;
+
 export function hasUntrustedSource(text: string): boolean {
-    return UNTRUSTED_SOURCE_PATTERNS.some(pattern => pattern.test(text));
+    return UNTRUSTED_SOURCE_PATTERNS.some(pattern => {
+        const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+        for (const match of text.matchAll(global)) {
+            const lineStart = text.lastIndexOf('\n', match.index) + 1;
+            if (!SOURCE_NEGATION.test(text.slice(lineStart, match.index))) return true;
+        }
+        return false;
+    });
 }
 
 /** ```bash / ~~~sh fence lines name a language; they are not instructions. */

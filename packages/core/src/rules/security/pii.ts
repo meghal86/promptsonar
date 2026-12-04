@@ -135,7 +135,9 @@ export function isTestOrSpecPath(filePath?: string): boolean {
 function looksLikePlaceholder(value: string): boolean {
     // "..." / "…" marks a truncated example value (token="hf_abc123...").
     // A run of zeros is a documented test value (Cloudflare Turnstile's 1x0000\u2026AA).
-    return /x{4,}|\*{3,}|your[_-]|<[^>]*>|_here\b|\.{3}|\u2026|0{12,}/i.test(value);
+    // A value built at run time (`sk_${env}_…`, "$TOKEN", "${{ secrets.X }}") is not a literal.
+    if (/\$\{|["'`=]\s*\$[A-Za-z_{(]/.test(value)) return true;
+    return /x{4,}|\*{3,}|your[_-]|<[^>]*>|[_-]here\b|actual[_-]?(?:key|token|secret)|\.{3}|\u2026|0{12,}/i.test(value);
 }
 
 // Documentation addresses: reserved domains (RFC 2606/6761) and the usual
