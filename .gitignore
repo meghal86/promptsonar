@@ -63,3 +63,4 @@ eval/corpus/wild/clone-log.txt
 
 # Local screenshot output
 output/playwright/
+__pycache__/

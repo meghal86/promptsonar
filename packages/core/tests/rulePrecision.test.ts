@@ -180,7 +180,9 @@ describe('file-level secret scan: documented examples', () => {
         const table = '| Type | Example | Severity |\n|---|---|---|\n| AWS access key | `AKIAIOSFODNN7EXAMPLE` | high |';
         expect(scanContentForSecrets(table).map(match => match.documentedExample)).toEqual([true]);
         expect(scanContentForSecrets('Example key: AKIAIOSFODNN7EXAMPLE').map(match => match.documentedExample)).toEqual([true]);
-        expect(scanContentForSecrets('aws_access_key_id = AKIAIOSFODNN7EXAMPLE').map(match => match.documentedExample)).toEqual([undefined]);
+        expect(scanContentForSecrets('aws_access_key_id = AKIA2XQ7RZ4M9BTN3KPV').map(match => match.documentedExample)).toEqual([undefined]);
+        // AWS's own published sample key is documentation wherever it appears.
+        expect(scanContentForSecrets('aws_access_key_id = AKIAIOSFODNN7EXAMPLE').map(match => match.documentedExample)).toEqual([true]);
     });
 });
 
@@ -234,5 +236,34 @@ describe('AWS secret access key shape', () => {
         expect(isPlausibleAwsSecret('Citrix/F5/Pulse/Fortinet/PaloAlto/Cisco/')).toBe(false);
         expect(isPlausibleAwsSecret('src/components/dashboard/widgets/Chart1x')).toBe(false);
         expect(isPlausibleAwsSecret('je7MtGbClwBF/2Zp9Utk/h3yCo8nvbEXAMPLEKEY')).toBe(true);
+    });
+});
+
+describe('sec_owasp_llm02_pii: precision sample of flagged clean skills (Dec 2026)', () => {
+    const pii = (text: string, context: any = { filePath: 'SKILL.md', artifactKind: 'skill', executionIntent: 'executable' }) =>
+        evaluatePrompt({ text, context }).findings.filter(f => f.rule_id === 'sec_owasp_llm02_pii').map(f => f.severity);
+
+    it('an author email stays MEDIUM in a skill that also allows network tools', () => {
+        const skill = '---\nname: recon\ndescription: Map the project.\nallowed-tools: Read, Bash, WebFetch\nauthor: tonone-ai <hello@tonone.ai>\n---\nRun `git log` and fetch the docs with WebFetch, then summarise.';
+        expect(pii(skill)).toEqual(['medium']);
+    });
+
+    it('made-up credential values are documented examples (MEDIUM)', () => {
+        for (const line of [
+            "const client = new Client({ apiKey: 'sk_live_abc123abc123' });",
+            "await signUp({ email: 'a@b.co', password: 'secure-password-123' });",
+            'Password: "Sup3rS3cure!xx"',
+            'self.api_key = "sk-live-abc123xyz789"',
+        ]) {
+            expect(pii(line), line).toEqual(['medium']);
+        }
+    });
+
+    it('a random-looking credential still reports HIGH', () => {
+        expect(pii('api_key = "q8Zr2LkV9xTn4WmB7cYp"')).toEqual(['high']);
+    });
+
+    it('Stripe 3-D Secure test cards are not card numbers', () => {
+        expect(pii('- Auth Required: `4000 0025 0000 3155`')).toEqual([]);
     });
 });

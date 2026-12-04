@@ -111,6 +111,18 @@ any detection in any set.
 Speed: PromptSonar takes about 0.5 s per skill; Cisco about 7 s, SkillSpector
 about 10 s.
 
+### What the flags on clean skills are
+
+A flag rate counts flags, not problems. Every clean skill `scan` flagged on
+the sealed sets (57) was labelled by hand in
+[`precision-sample-2026-12.md`](precision-sample-2026-12.md): 2 were findings a
+reviewer would act on, 6 were defensible under the documented installer
+policy, and 49 were false alarms (whole-file findings on documentation 18,
+email addresses 16, made-up credential values 10, attack wording in
+security-teaching text 5). Fixing the email and made-up-credential causes cut
+`scan` flags from 37 to 22 (sealed 1) and 20 to 13 (sealed 2), with no
+malicious detection lost; those are development numbers.
+
 ### Real-world malicious skills (MalSkills, ClawHub 2026)
 
 100 malicious ClawHub skills collected by Koi Security and 100 benign ClawHub

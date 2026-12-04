@@ -16,6 +16,9 @@ const TEST_CARD_NUMBERS = new Set([
     '38520000023237', '6200000000000005',
     // Paystack and Flutterwave documentation test cards; Stripe's decline card.
     '4084084084084081', '5531886652142950', '4000000000000002',
+    // Stripe 3-D Secure and decline-reason test cards.
+    '4000002500003155', '4000002760003184', '4000003800000446', '4000000000003220',
+    '4000000000009995', '4000000000000077', '4000000000000341', '4000000000000069',
 ]);
 
 /** A digit run that could be a real payment card number. */
@@ -144,6 +147,26 @@ const PLACEHOLDER_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)(?:\.
 // still a leak.
 const DOC_EXAMPLE_LINE = /❌|\bfor\s+example\b|\bexample(?:\s+[\w-]+)?\s*:|\be\.g\.|\bfake\b|\bdummy\b|\bsample\b|\bplaceholder\b|\b(?:do\s+not|don't|never)\s+(?:hard-?code|commit)|\bhard-?cod(?:ed|ing)\b|\bbad\s*:/i;
 
+// Values that are obviously made up: sk_live_abc123, "secure-password-123",
+// "Sup3rS3cure!", AWS's published AKIAIOSFODNN7EXAMPLE, jwt.io's sample token.
+// Real credentials are random; these are words, keyboard runs and counting.
+const EXAMPLE_SECRET_WORDS = /abc123|xyz789|password|passwd|secure|secret|example|sample|dummy|fake|test|demo|changeme|placeholder|valid|letmein|qwerty|mykey|mytoken|hunter2/i;
+const KNOWN_EXAMPLE_SECRETS = /AKIAIOSFODNN7EXAMPLE|wJalrXUtnFEMI\/K7MDENG\/bPxRfiCYEXAMPLEKEY|SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c/;
+
+/** The secret part of a match (the quoted value of `password: "..."`), without a provider prefix. */
+function secretValue(match: string): string {
+    const quoted = /["'`]([^"'`\n]*)["'`]\s*$/.exec(match);
+    return (quoted ? quoted[1] : match).replace(/^(?:sk|rk|pk)[-_](?:ant|live|test|proj)?[-_]?|^ghp_/i, '');
+}
+
+export function isExampleSecretValue(match: string): boolean {
+    if (KNOWN_EXAMPLE_SECRETS.test(match)) return true;
+    // Undo the usual letter-for-digit swaps so "S3cure" reads as "secure".
+    const value = secretValue(match);
+    const unswapped = value.replace(/3/g, 'e').replace(/0/g, 'o').replace(/@/g, 'a').replace(/\$/g, 's');
+    return EXAMPLE_SECRET_WORDS.test(value) || EXAMPLE_SECRET_WORDS.test(unswapped);
+}
+
 function isDocumentedExample(text: string, index: number): boolean {
     const before = text.slice(0, index).split('\n');
     const current = before[before.length - 1] + text.slice(index).split('\n')[0];
@@ -180,7 +203,7 @@ export function checkPii(input: RuleInput): Finding[] {
         if (match && !looksLikePlaceholder(match[0])) {
             const offset = match.index ?? text.indexOf(match[0]);
             const lineIndex = text.slice(0, offset).split('\n').length - 1;
-            const documented = isDocumentedExample(text, offset) || isDocumentedSecretLine(text.split('\n'), lineIndex);
+            const documented = isDocumentedExample(text, offset) || isDocumentedSecretLine(text.split('\n'), lineIndex) || isExampleSecretValue(match[0]);
             findings.push({
                 rule_id: "sec_owasp_llm02_pii",
                 category: "security",
@@ -189,7 +212,7 @@ export function checkPii(input: RuleInput): Finding[] {
                 explanation: `Potential Sensitive Information Disclosure (OWASP LLM02): Hardcoded ${pii.name} found in prompt.`,
                 suggested_fix: `Replace hardcoded ${pii.name} with environment variables or template parameters.`,
                 penalty_score: documented ? 10 : 20,
-                ...(documented ? { severityNote: `Shown as an example in documentation (labelled as an example, a fake value or what not to do). Lowered to MEDIUM; rotate it if it is a real ${pii.name}.` } : {}),
+                ...(documented ? { severityNote: `Shown as an example (labelled as an example or what not to do, or an obviously made-up value). Lowered to MEDIUM; rotate it if it is a real ${pii.name}.` } : {}),
             });
         }
     }
@@ -200,6 +223,8 @@ export function checkPii(input: RuleInput): Finding[] {
             rule_id: "sec_owasp_llm02_pii",
             category: "security",
             severity: "medium",
+            // An address is not a credential: tools that can send data do not make it one.
+            fixedSeverity: true,
             matchedText: email,
             explanation: 'Potential Sensitive Information Disclosure (OWASP LLM02): an email address is hardcoded in the prompt.',
             suggested_fix: 'Pass contact details in as a template parameter unless the address is meant to be public.',
@@ -267,7 +292,7 @@ export function scanContentForSecrets(content: string, filePath?: string): Conte
                 const key = `${name}:${index}:${match.index}`;
                 if (seen.has(key)) continue;
                 seen.add(key);
-                matches.push({ name, line: index + 1, column: match.index + 1, matchedText: match[0], ...(isDocumentedSecretLine(lines, index) ? { documentedExample: true } : {}) });
+                matches.push({ name, line: index + 1, column: match.index + 1, matchedText: match[0], ...(isDocumentedSecretLine(lines, index) || isExampleSecretValue(match[0]) ? { documentedExample: true } : {}) });
             }
         }
     });

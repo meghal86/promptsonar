@@ -12,6 +12,8 @@ export interface Finding {
     originalSeverity?: Severity;
     /** Why the rule reported a lower severity than its default (e.g. a quoted attack example). */
     severityNote?: string;
+    /** The rule's severity is final: a workflow through the file does not raise it (contact details are not a secret to send). */
+    fixedSeverity?: boolean;
     explanation: string;
     suggested_fix?: string;
     workflow?: FindingWorkflow;

@@ -317,7 +317,7 @@ export function evaluatePrompt(input: RuleInput, config: any = {}): RuleResult {
             : undefined;
         // A quoted attack example keeps the severity its rule chose.
         const enriched = workflow
-            ? { ...f, severity: f.severityNote ? f.severity : upgradedSeverity(f.severity, workflow.risk), workflow }
+            ? { ...f, severity: f.severityNote || f.fixedSeverity ? f.severity : upgradedSeverity(f.severity, workflow.risk), workflow }
             : f;
         return capSeverityForArtifact(enriched, artifactContext.artifactKind, artifactContext.executionIntent);
     }).sort((a, b) => {

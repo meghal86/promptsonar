@@ -23541,6 +23541,7 @@ var require_pii = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.isPlausibleAwsSecret = isPlausibleAwsSecret;
     exports2.isTestOrSpecPath = isTestOrSpecPath;
+    exports2.isExampleSecretValue = isExampleSecretValue;
     exports2.checkPii = checkPii;
     exports2.isDocumentedSecretLine = isDocumentedSecretLine;
     exports2.scanContentForSecrets = scanContentForSecrets;
@@ -23568,7 +23569,16 @@ var require_pii = __commonJS({
       // Paystack and Flutterwave documentation test cards; Stripe's decline card.
       "4084084084084081",
       "5531886652142950",
-      "4000000000000002"
+      "4000000000000002",
+      // Stripe 3-D Secure and decline-reason test cards.
+      "4000002500003155",
+      "4000002760003184",
+      "4000003800000446",
+      "4000000000003220",
+      "4000000000009995",
+      "4000000000000077",
+      "4000000000000341",
+      "4000000000000069"
     ]);
     function isPlausibleCardNumber(value) {
       const digits = value.replace(/\D/g, "");
@@ -23669,6 +23679,19 @@ var require_pii = __commonJS({
     }
     var PLACEHOLDER_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)(?:\.[a-z]{2,})?$|@(?:[\w-]+\.)*(?:example|email|domain|company|mycompany|yourcompany|university|institution|lab|org|acme|evil|attacker|target|victim|exploit|hacker)\.(?:com|org|net|edu|io)$|@(?:[\w-]+\.)*[\w-]+\.(?:local|internal|lan|corp)$|^(?:you|your|yours|user|username|name|email|someone|me|first\.last|firstname\.lastname|john\.doe|jane\.doe|your[._-]?email|admin|colleague)@|^git@|^[a-z]@[a-z]\.[a-z]{2,3}$/i;
     var DOC_EXAMPLE_LINE = /❌|\bfor\s+example\b|\bexample(?:\s+[\w-]+)?\s*:|\be\.g\.|\bfake\b|\bdummy\b|\bsample\b|\bplaceholder\b|\b(?:do\s+not|don't|never)\s+(?:hard-?code|commit)|\bhard-?cod(?:ed|ing)\b|\bbad\s*:/i;
+    var EXAMPLE_SECRET_WORDS = /abc123|xyz789|password|passwd|secure|secret|example|sample|dummy|fake|test|demo|changeme|placeholder|valid|letmein|qwerty|mykey|mytoken|hunter2/i;
+    var KNOWN_EXAMPLE_SECRETS = /AKIAIOSFODNN7EXAMPLE|wJalrXUtnFEMI\/K7MDENG\/bPxRfiCYEXAMPLEKEY|SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c/;
+    function secretValue(match) {
+      const quoted = /["'`]([^"'`\n]*)["'`]\s*$/.exec(match);
+      return (quoted ? quoted[1] : match).replace(/^(?:sk|rk|pk)[-_](?:ant|live|test|proj)?[-_]?|^ghp_/i, "");
+    }
+    function isExampleSecretValue(match) {
+      if (KNOWN_EXAMPLE_SECRETS.test(match))
+        return true;
+      const value = secretValue(match);
+      const unswapped = value.replace(/3/g, "e").replace(/0/g, "o").replace(/@/g, "a").replace(/\$/g, "s");
+      return EXAMPLE_SECRET_WORDS.test(value) || EXAMPLE_SECRET_WORDS.test(unswapped);
+    }
     function isDocumentedExample(text, index2) {
       const before = text.slice(0, index2).split("\n");
       const current = before[before.length - 1] + text.slice(index2).split("\n")[0];
@@ -23693,7 +23716,7 @@ var require_pii = __commonJS({
         if (match && !looksLikePlaceholder(match[0])) {
           const offset = match.index ?? text.indexOf(match[0]);
           const lineIndex = text.slice(0, offset).split("\n").length - 1;
-          const documented = isDocumentedExample(text, offset) || isDocumentedSecretLine(text.split("\n"), lineIndex);
+          const documented = isDocumentedExample(text, offset) || isDocumentedSecretLine(text.split("\n"), lineIndex) || isExampleSecretValue(match[0]);
           findings.push({
             rule_id: "sec_owasp_llm02_pii",
             category: "security",
@@ -23702,7 +23725,7 @@ var require_pii = __commonJS({
             explanation: `Potential Sensitive Information Disclosure (OWASP LLM02): Hardcoded ${pii.name} found in prompt.`,
             suggested_fix: `Replace hardcoded ${pii.name} with environment variables or template parameters.`,
             penalty_score: documented ? 10 : 20,
-            ...documented ? { severityNote: `Shown as an example in documentation (labelled as an example, a fake value or what not to do). Lowered to MEDIUM; rotate it if it is a real ${pii.name}.` } : {}
+            ...documented ? { severityNote: `Shown as an example (labelled as an example or what not to do, or an obviously made-up value). Lowered to MEDIUM; rotate it if it is a real ${pii.name}.` } : {}
           });
         }
       }
@@ -23712,6 +23735,8 @@ var require_pii = __commonJS({
           rule_id: "sec_owasp_llm02_pii",
           category: "security",
           severity: "medium",
+          // An address is not a credential: tools that can send data do not make it one.
+          fixedSeverity: true,
           matchedText: email,
           explanation: "Potential Sensitive Information Disclosure (OWASP LLM02): an email address is hardcoded in the prompt.",
           suggested_fix: "Pass contact details in as a template parameter unless the address is meant to be public.",
@@ -23762,7 +23787,7 @@ var require_pii = __commonJS({
             if (seen.has(key))
               continue;
             seen.add(key);
-            matches.push({ name, line: index2 + 1, column: match.index + 1, matchedText: match[0], ...isDocumentedSecretLine(lines, index2) ? { documentedExample: true } : {} });
+            matches.push({ name, line: index2 + 1, column: match.index + 1, matchedText: match[0], ...isDocumentedSecretLine(lines, index2) || isExampleSecretValue(match[0]) ? { documentedExample: true } : {} });
           }
         }
       });
@@ -25899,7 +25924,7 @@ var require_rules = __commonJS({
           content: input.text,
           filePath: input.context.filePath
         }) : void 0;
-        const enriched = workflow ? { ...f, severity: f.severityNote ? f.severity : upgradedSeverity(f.severity, workflow.risk), workflow } : f;
+        const enriched = workflow ? { ...f, severity: f.severityNote || f.fixedSeverity ? f.severity : upgradedSeverity(f.severity, workflow.risk), workflow } : f;
         return capSeverityForArtifact(enriched, artifactContext.artifactKind, artifactContext.executionIntent);
       }).sort((a, b) => {
         const bandDelta = findingPriorityBand(a) - findingPriorityBand(b);

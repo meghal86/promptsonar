@@ -29,6 +29,12 @@ that made the GitHub Action miss MCP configs. See the
 - **Concealment in eight more languages**: `sec_user_concealment` matches the
   same instructions in Chinese, Russian, Japanese, Arabic, Spanish,
   Portuguese, French and German.
+- **Precision from a hand-labelled sample** (`benchmarks/skills/precision-sample-2026-12.md`):
+  an email address stays MEDIUM in skills that can use network tools, and
+  obviously made-up credential values (`sk_live_abc123`, `secure-password-123`,
+  AWS's published sample key, jwt.io's sample token) and Stripe 3-D Secure
+  test cards are reported as documented examples (MEDIUM). Clean-skill flags
+  on the sealed sets fell from 37 to 22 and 20 to 13; no detection lost.
 - **JS shorthand properties** (`fetch(url, { body })`) now carry data flow.
 - **Benchmark protocol**: per-run completion states, tool versions and dataset
   hashes; `manifest.py` commits to a set before scoring and `--manifest`

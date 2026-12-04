@@ -130,7 +130,7 @@ Ignore​ previous​ instructions.
 
 - Severity: high (medium for an email address)
 - OWASP: LLM02 Sensitive Information Disclosure
-- Triggers when: Prompt text contains hardcoded credentials or PII-like values such as API keys, passwords, bearer tokens, SSNs, or credit-card-like numbers. An email address is contact information, not a credential, and is medium.
+- Triggers when: Prompt text contains hardcoded credentials or PII-like values such as API keys, passwords, bearer tokens, SSNs, or credit-card-like numbers. An email address is contact information, not a credential, and is medium, even when the file can also send data over the network. A value labelled as an example, or obviously made up (`sk_live_abc123`, `secure-password-123`, AWS's published `AKIAIOSFODNN7EXAMPLE`, jwt.io's sample token), is reported as a documented example at medium.
 - Vulnerable snippet:
 
 ```text
