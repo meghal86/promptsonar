@@ -1,0 +1,8 @@
+# CI actions are pinned to commit SHAs; Dependabot proposes updates to the
+# pins (with the version in the trailing comment) once a week.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

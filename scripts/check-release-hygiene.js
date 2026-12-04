@@ -74,4 +74,22 @@ if (versionProblems.length > 0) {
   process.exit(1);
 }
 
+// Third-party actions in workflows must be pinned to a full commit SHA: a tag
+// can be moved to different code after review. Local actions (./) are exempt.
+const unpinned = [];
+const workflowDir = path.join(root, '.github', 'workflows');
+for (const name of fs.existsSync(workflowDir) ? fs.readdirSync(workflowDir) : []) {
+  if (!/\.ya?ml$/.test(name)) continue;
+  fs.readFileSync(path.join(workflowDir, name), 'utf-8').split('\n').forEach((line, index) => {
+    const match = line.match(/^\s*(?:-\s*)?uses:\s*["']?([^\s"'#]+)/);
+    if (!match || match[1].startsWith('./') || match[1].startsWith('docker://')) return;
+    if (!/@[0-9a-f]{40}$/.test(match[1])) unpinned.push(`.github/workflows/${name}:${index + 1}: ${match[1]}`);
+  });
+}
+if (unpinned.length > 0) {
+  console.error('Release hygiene check failed. Pin these actions to a full commit SHA (keep the version in a comment):\n');
+  for (const problem of unpinned) console.error(`- ${problem}`);
+  process.exit(1);
+}
+
 console.log('Release hygiene check passed.');

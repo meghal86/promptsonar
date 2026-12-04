@@ -22,10 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Use Node.js 20.x
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20.x
           cache: npm
@@ -38,10 +38,12 @@ jobs:
 
       # GitHub runs the Action from the committed action/dist without building
       # it, so a source change that is not rebuilt would ship stale code.
+      # Checks the whole tree: changed, deleted and newly generated files
+      # (git diff alone does not see untracked files).
       - name: Committed Action bundle matches source
         run: |
-          if ! git diff --quiet -- action/dist; then
-            git diff --stat -- action/dist
+          if [ -n "$(git status --porcelain --untracked-files=all -- action/dist)" ]; then
+            git status --porcelain --untracked-files=all -- action/dist
             echo "::error::action/dist is out of date. Run 'npm run build --workspace action' and commit the result."
             exit 1
           fi
