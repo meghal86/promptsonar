@@ -39,7 +39,7 @@ says it could not read several files and may have fetched a stale `cli.ts`.
 | PS-11 (CI), F19 (part) | Actions pinned to commit SHAs and enforced by `release:hygiene`; Dependabot for pins; the Action bundle check covers new files | 5e97ea8 |
 | F5 | Concealment instructions in Chinese, Russian, Japanese, Arabic, Spanish, Portuguese, French and German | db6cdab |
 | F22 (part) | Guard-hook orchestration moved out of `cli.ts` into `skillGuard.ts`, with unit tests for timeout, failure and cache rules | 9cae8eb |
-| PS-18, PS-19, F21 (part) | Completion states, tool versions and dataset hashes per run; manifests checked before scoring; pinned comparator versions; family-level scoring (the MalSkills split leaked 5 of 29 families; the unseen-family result is now published); a split-file round | this commit |
+| PS-18, PS-19, F21 (part) | Completion states, tool versions and dataset hashes per run; manifests checked before scoring; pinned comparator versions; family-level scoring (the MalSkills split leaked 5 of 29 families; the unseen-family result is now published); a split-file round | 44b275f |
 
 Measured effect, all sets: MalSkills 95/100 and evasion variants 664/669
 unchanged; clean-set false alarms fell (sealed 2: 21/17 → 20/16 for
