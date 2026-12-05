@@ -83,7 +83,7 @@ where other tools do better.
 | Benign ClawHub skills flagged (49) | **1** | 7 | 18 | same run |
 | Published clean skills flagged, sealed set 1 (343) | 32 (9.3%) | **17 (5%)** | — | commit 2d5b204 |
 | Published clean skills flagged, sealed set 2 (195) | **19 (9.7%)** | 29 (14.9%) | — | commit d61039d |
-| Seconds per skill | **~0.3** | ~5–7 | ~10 | |
+| Seconds per skill (median) | **~0.4** | ~5–7 | ~10 | Dec 2026, one process per skill |
 
 Five of the 29 malware families in that held-out half also appear in the
 development half. Counting only the 24 unseen families (54 skills), the same

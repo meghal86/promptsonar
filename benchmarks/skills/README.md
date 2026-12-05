@@ -108,8 +108,9 @@ The precision work on offensive-security skills (see the CHANGELOG) then took
 it to 21 / 17, and the review fixes of December 2026 to 20 / 16, without losing
 any detection in any set.
 
-Speed: PromptSonar takes about 0.5 s per skill; Cisco about 7 s, SkillSpector
-about 10 s.
+Speed: PromptSonar `scan` takes a median 0.4 s per skill (90% under 0.65 s,
+slowest 7.5 s; held-out set, one process per skill, Dec 2026); Cisco about
+7 s, SkillSpector about 10 s.
 
 ### What the flags on clean skills are
 
