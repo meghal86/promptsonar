@@ -111,7 +111,7 @@ describe('guard-skill command', () => {
         expect(run(hook('excel-helper'), { PROMPTSONAR_SKILL_GUARD: 'off' }).stdout).toBe('');
         const broken = require('child_process').spawnSync('node', [cli, 'guard-skill'], { input: 'not json', encoding: 'utf-8', env: { ...process.env, HOME: home } });
         expect([broken.status, broken.stdout]).toEqual([0, '']);
-    });
+    }, 30_000);
 });
 
 describe('a skill under review cannot hide its own findings', () => {

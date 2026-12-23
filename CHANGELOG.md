@@ -67,7 +67,11 @@ that made the GitHub Action miss MCP configs. See the
 - **Consistency and precision**: `repo --closure` runs the script and
   instruction threat rules; prose exfiltration needs an instruction (verb,
   credential, destination), not a mention near a help link.
-- **Dependencies**: production advisories from 2 critical / 7 high to none.
+- **Dependencies**: no critical or high advisories, in production or
+  development (Dec 23). `core` moves to `minimatch` 11 (a denial-of-service
+  advisory; ignore patterns can come from scanned folders). Six moderate
+  production advisories remain, all through `@actions/artifact` in the GitHub
+  Action, whose only offered fix is a downgrade.
 
 ### Claude Code plugin
 - **Install with `/plugin marketplace add meghal86/promptsonar` and
