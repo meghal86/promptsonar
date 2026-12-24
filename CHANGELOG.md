@@ -6,7 +6,16 @@ notes for each release are in [docs/releases/](docs/releases/).
 
 ## 1.6.1 — unreleased
 
-First-run and honesty fixes. Detection rules are unchanged.
+First-run and honesty fixes, and skills that hide code where the scanner did
+not look.
+
+- **A skill with files PromptSonar cannot read is REVIEW, not OK**: compiled
+  files, archives, bundled `node_modules`, and scripts in other languages, also
+  when renamed. The Claude Code guard asks before loading one, and when files
+  were too large to check. Across 765 published clean skills this adds 3 reviews.
+- **New places checked**: npm install scripts in `package.json`, hook commands
+  in Claude settings, `.ps1`, `.psm1`, `.bat`, `.cmd` and `.zsh` scripts, code the
+  parser only partly understands, and instructions to fetch a page and follow it.
 
 - **`compress` no longer makes results up.** Without LLMLingua installed it cut
   the prompt short, reported savings, and `--write` saved that over the file.

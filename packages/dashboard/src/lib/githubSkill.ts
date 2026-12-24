@@ -4,13 +4,15 @@
 // this cannot be used to reach internal addresses. Text files only, bounded in
 // count, size and depth.
 
+import { UNREADABLE_CODE_EXTENSIONS } from '@promptsonar/core';
+
 export type GithubSkillSource = { owner: string; repo: string; ref?: string; path: string };
 export type GithubSkillFile = { path: string; content: string };
 
 export const GITHUB_SKILL_LIMITS = { maxFiles: 40, maxBytes: 400_000, maxDepth: 3, maxRequests: 80, deadlineMs: 20_000, requestTimeoutMs: 8_000 };
 
 const NAME = /^[A-Za-z0-9_.-]{1,100}$/;
-const TEXT_FILE = /\.(?:md|mdc|txt|sh|bash|zsh|ps1|py|js|mjs|cjs|ts|json|ya?ml|toml|prompt|cursorrules)$|(?:^|\/)(?:SKILL|AGENTS|CLAUDE|GEMINI)\.md$|(?:^|\/)\.cursorrules$/i;
+const TEXT_FILE = /\.(?:md|mdc|txt|sh|bash|zsh|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|json|ya?ml|toml|prompt|cursorrules)$|(?:^|\/)(?:SKILL|AGENTS|CLAUDE|GEMINI)\.md$|(?:^|\/)\.cursorrules$/i;
 
 /**
  * github.com/{owner}/{repo}[/tree|blob/{ref}/{path}] → its parts, or an error.
@@ -138,6 +140,8 @@ export async function fetchGithubSkillFiles(source: GithubSkillSource, fetchImpl
         else truncated = true;
         continue;
       }
+      // Compiled files, archives and other languages cannot be read: the result is partial.
+      if (entry.type === 'file' && UNREADABLE_CODE_EXTENSIONS.has((/\.[^.\/]+$/.exec(entry.path)?.[0] || '').toLowerCase())) { truncated = true; continue; }
       if (entry.type !== 'file' || !TEXT_FILE.test(entry.path) || !entry.download_url) continue;
       if (source.path && !entry.path.startsWith(`${source.path}/`) && entry.path !== source.path) continue;
       if (bytes + entry.size > GITHUB_SKILL_LIMITS.maxBytes) { truncated = true; continue; }

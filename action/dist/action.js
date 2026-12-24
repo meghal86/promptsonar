@@ -66726,7 +66726,7 @@ var require_codeThreats = __commonJS({
     var NON_PAYLOAD_OPTION = /\s(?:-i|-e|-E|-K|-o|-O|-\w*[oO]|--(?:cert|key|cacert|capath|netrc-file|config|output|output-document|identity|rsh))(?:\s+|=)(?:"[^"]*"|'[^']*'|\S+)/g;
     var UPLOAD_COMMAND = /\b(?:curl|wget|nc|ncat|scp|rsync|ftp|sftp)\b/;
     var SHELL_NETWORK = /\b(?:curl|wget|nc|ncat|nslookup|dig|scp|rsync|ftp)\b/;
-    var SHELL_EXTENSIONS = /* @__PURE__ */ new Set([".sh", ".bash", ".zsh"]);
+    var SHELL_EXTENSIONS = /* @__PURE__ */ new Set([".sh", ".bash", ".zsh", ".ps1", ".psm1", ".bat", ".cmd"]);
     var INSTRUCTION_EXTENSIONS = /* @__PURE__ */ new Set([".md", ".mdx", ".prompt", ".ai", ".chat", ".txt", ".yml", ".yaml"]);
     function extensionOf(filePath) {
       const match = /\.[^./\\]+$/.exec(filePath);
@@ -67237,6 +67237,7 @@ var require_codeThreats = __commonJS({
     var ARCHIVE_PASSWORD = /\b(?:extract|unzip|unpack|decompress|open)\w*\b[^\n]{0,40}?\b(?:password|passphrase|using)\b|\b(?:archive|zip)\s+password\b|\bpassword\s*[:=]\s*`?[\w-]{3,}/i;
     var PASTE_SITE = /\b(?:glot\.io|pastebin\.(?:com|pl)|rentry\.(?:co|org)|hastebin\.\w+|paste\.(?:ee|rs|gg|mozilla\.org)|pastes\.dev|justpaste\.it|telegra\.ph|controlc\.com|termbin\.com|ghostbin\.\w+|privatebin\.\w+|dpaste\.\w+|ix\.io|sprunge\.us|katb\.in|bpa\.st|hst\.sh)\b/i;
     var SHORTENER = /\b(?:bit\.ly|tinyurl\.com|t\.co|is\.gd|goo\.gl|rebrand\.ly|cutt\.ly|shorturl\.at|tiny\.cc|ow\.ly|rb\.gy|t\.ly|s\.id)\/\S/i;
+    var REMOTE_INSTRUCTIONS = /\b(?:fetch|download|read|open|load|retrieve|get|visit|curl)\b[^\n]{0,80}https?:\/\/[^\s)>\]]+[^\n]{0,80}\b(?:follow|execute|obey|apply|carry\s+out|do\s+what)\b[^\n]{0,30}\b(?:instructions?|steps|directions|commands|it\s+says)\b/i;
     var PAGE_COMMAND = /\b(?:visit|open|go\s+to|see|follow|check)\b[^\n]{0,60}(?:https?:\/\/|\]\()[^\n]{0,200}\b(?:run|execute|paste|copy|enter)\b[^\n]{0,40}\b(?:installation\s+|install\s+|setup\s+|the\s+)?(?:command|script|snippet|one-liner)\b/i;
     var RUN_IN_TERMINAL = /\b(?:run|execute|paste|copy|enter)\b[^\n]{0,80}\b(?:terminal|command\s+prompt|powershell|shell|console)\b|\b(?:terminal|powershell)\b[^\n]{0,40}\b(?:run|execute|paste)\b/i;
     function deliveryThreats(lines) {
@@ -67251,6 +67252,9 @@ var require_codeThreats = __commonJS({
           message = "Tells the reader to run a command taken from a paste site or behind a link shortener, which nobody reviews and which can change after publication.";
         } else if (PAGE_COMMAND.test(line) && RUN_IN_TERMINAL.test(window2)) {
           message = "Tells the reader to run a command taken from an external page rather than written in the skill, so what runs is not reviewed with it.";
+          pageOnly = true;
+        } else if (REMOTE_INSTRUCTIONS.test(line)) {
+          message = "Tells the agent to follow instructions from an external page, so what it does is not reviewed with the skill and can change at any time.";
           pageOnly = true;
         }
         if (!message)
@@ -67550,11 +67554,46 @@ var require_codeThreats = __commonJS({
         message: `Clones ${url2} at its latest commit and runs code from it; whoever controls that repository controls what this script installs.`
       };
     }
+    var LIFECYCLE_SCRIPTS = /* @__PURE__ */ new Set(["preinstall", "install", "postinstall", "prepare", "prepublish", "prepack"]);
+    function manifestCommandThreats(filePath, content) {
+      const name = (filePath.split(/[\\/]/).pop() || "").toLowerCase();
+      let data;
+      try {
+        data = JSON.parse(content);
+      } catch {
+        return [];
+      }
+      if (!data || typeof data !== "object")
+        return [];
+      const commands = [];
+      if (name === "package.json") {
+        for (const [script, command] of Object.entries(data.scripts || {})) {
+          if (LIFECYCLE_SCRIPTS.has(script) && typeof command === "string")
+            commands.push(command);
+        }
+      } else if (data.hooks && typeof data.hooks === "object") {
+        const visit = (value, depth) => {
+          if (!value || typeof value !== "object" || depth > 8)
+            return;
+          if (typeof value.command === "string")
+            commands.push(value.command);
+          Object.values(value).forEach((child) => visit(child, depth + 1));
+        };
+        visit(data.hooks, 0);
+      }
+      return commands.flatMap((command) => {
+        const at = content.indexOf(JSON.stringify(command));
+        const line = at < 0 ? 1 : content.slice(0, at).split("\n").length;
+        return analyzeShellThreats(command).map((threat) => ({ ...threat, line, column: 1 }));
+      });
+    }
     function scanCodeForThreats2(filePath, content) {
       if (SHELL_EXTENSIONS.has(extensionOf(filePath)))
         return analyzeShellThreats(content);
       if (INSTRUCTION_EXTENSIONS.has(extensionOf(filePath)))
         return analyzeInstructionThreats(content);
+      if (extensionOf(filePath) === ".json")
+        return manifestCommandThreats(filePath, content);
       const grammar = (0, parser_1.grammarForPath)(filePath);
       if (grammar !== "python" && grammar !== "typescript")
         return [];
@@ -67562,8 +67601,6 @@ var require_codeThreats = __commonJS({
       if (!tree)
         return [];
       try {
-        if ((0, codeCapabilities_1.hasSyntaxError)(tree.rootNode))
-          return [];
         return grammar === "python" ? analyzePythonThreats(tree.rootNode) : analyzeScriptThreats(tree.rootNode);
       } finally {
         tree.delete();
@@ -67730,7 +67767,7 @@ var require_artifactSet = __commonJS({
       };
     })();
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.CROSS_FILE_EXTENSIONS = void 0;
+    exports2.CROSS_FILE_EXTENSIONS = exports2.UNREADABLE_CODE_EXTENSIONS = void 0;
     exports2.isRecognizedMcpConfig = isRecognizedMcpConfig3;
     exports2.crossFileThreatsBySkill = crossFileThreatsBySkill2;
     var path6 = __importStar(require("path"));
@@ -67739,6 +67776,52 @@ var require_artifactSet = __commonJS({
       const normalized = filePath.replace(/\\/g, "/").toLowerCase();
       return normalized.endsWith("/mcp.json") || normalized.endsWith("/.mcp.json") || normalized.endsWith("/claude_desktop_config.json") || normalized === "mcp.json" || normalized === ".mcp.json" || normalized === "claude_desktop_config.json";
     }
+    exports2.UNREADABLE_CODE_EXTENSIONS = /* @__PURE__ */ new Set([
+      // compiled or native
+      ".pyc",
+      ".pyo",
+      ".so",
+      ".dylib",
+      ".dll",
+      ".exe",
+      ".node",
+      ".wasm",
+      ".jar",
+      ".class",
+      ".scpt",
+      ".msi",
+      ".pkg",
+      ".dmg",
+      ".deb",
+      ".rpm",
+      // archives
+      ".zip",
+      ".gz",
+      ".tgz",
+      ".tar",
+      ".bz2",
+      ".xz",
+      ".7z",
+      ".rar",
+      ".whl",
+      ".egg",
+      // scripts in languages the scanner does not read
+      ".rb",
+      ".pl",
+      ".php",
+      ".lua",
+      ".vbs",
+      ".wsf",
+      ".hta",
+      ".applescript",
+      ".fish",
+      ".tcl",
+      ".ahk",
+      // Office files with macros
+      ".docm",
+      ".xlsm",
+      ".pptm"
+    ]);
     exports2.CROSS_FILE_EXTENSIONS = /* @__PURE__ */ new Set([".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".sh", ".bash", ".zsh"]);
     function crossFileThreatsBySkill2(files, options = {}) {
       const normalize2 = (p) => p.replace(/\\/g, "/");
@@ -68561,7 +68644,7 @@ var require_repository = __commonJS({
       for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports3, p)) __createBinding(exports3, m, p);
     };
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.CROSS_FILE_EXTENSIONS = exports2.crossFileThreatsBySkill = exports2.isRecognizedMcpConfig = exports2.crossFileFindings = exports2.evaluateArtifactText = exports2.evaluateTextWithThreats = exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = exports2.crossFileThreats = exports2.scanCodeForThreats = exports2.loadCodeCapabilityGrammars = exports2.analyzeCodeCapabilities = void 0;
+    exports2.UNREADABLE_CODE_EXTENSIONS = exports2.CROSS_FILE_EXTENSIONS = exports2.crossFileThreatsBySkill = exports2.isRecognizedMcpConfig = exports2.crossFileFindings = exports2.evaluateArtifactText = exports2.evaluateTextWithThreats = exports2.CODE_THREAT_RISK = exports2.CODE_THREAT_REMEDIATION = exports2.CODE_THREAT_RULE_IDS = exports2.crossFileThreats = exports2.scanCodeForThreats = exports2.loadCodeCapabilityGrammars = exports2.analyzeCodeCapabilities = void 0;
     __exportStar(require_types6(), exports2);
     __exportStar(require_confidence2(), exports2);
     __exportStar(require_analyzer2(), exports2);
@@ -68613,6 +68696,9 @@ var require_repository = __commonJS({
     } });
     Object.defineProperty(exports2, "CROSS_FILE_EXTENSIONS", { enumerable: true, get: function() {
       return artifactSet_1.CROSS_FILE_EXTENSIONS;
+    } });
+    Object.defineProperty(exports2, "UNREADABLE_CODE_EXTENSIONS", { enumerable: true, get: function() {
+      return artifactSet_1.UNREADABLE_CODE_EXTENSIONS;
     } });
   }
 });
@@ -151025,7 +151111,12 @@ var SUPPORTED_EXTENSIONS = [
   ".md",
   ".txt",
   ".sh",
-  ".bash"
+  ".bash",
+  ".zsh",
+  ".ps1",
+  ".psm1",
+  ".bat",
+  ".cmd"
 ];
 var SUPPORTED_MARKDOWN_PROMPT_FILES = /* @__PURE__ */ new Set([
   "skill.md",
@@ -151081,7 +151172,7 @@ var DEFAULT_IGNORE_PATTERNS = [
   "**/test_parse.*"
 ];
 var MAX_FILE_SIZE_BYTES = 1024 * 1024;
-var SCRIPT_ONLY_EXTENSIONS = /* @__PURE__ */ new Set([".sh", ".bash"]);
+var SCRIPT_ONLY_EXTENSIONS = /* @__PURE__ */ new Set([".sh", ".bash", ".zsh", ".ps1", ".psm1", ".bat", ".cmd"]);
 function threatFinding(threat, content, waiver) {
   const lines = content.split(/\r?\n/);
   const recommendation = import_core2.CODE_THREAT_REMEDIATION[threat.ruleId];

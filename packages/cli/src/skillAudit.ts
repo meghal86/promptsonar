@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { scanFiles, type ScanResult, type ScanSummary } from './scanner';
+import { UNREADABLE_CODE_EXTENSIONS } from '@promptsonar/core';
+import { scanFiles, SUPPORTED_EXTENSIONS, type ScanResult, type ScanSummary } from './scanner';
 
 /**
  * Where agent harnesses load skills from. Each skill is a directory holding a
@@ -93,11 +94,57 @@ export interface SkillAuditResult {
     files: number;
     /** Files in the skill that were not scanned (too large, too many, unreadable). */
     skippedFiles?: number;
+    /** Files that can run or hide code but cannot be read as text (compiled, archives, other languages). */
+    unreadable?: string[];
     findings: SkillAuditFinding[];
 }
 
+const READABLE = new Set(SUPPORTED_EXTENSIONS);
+// #!, ELF, MZ, Mach-O (both byte orders, universal), zip, gzip
+const RUNNABLE_MAGIC = [/^2321/, /^7f454c46/, /^4d5a/, /^feedfac[ef]/, /^c[ef]faedfe/, /^cafebabe/, /^504b0304/, /^1f8b/];
+// Documents that are zip files by design.
+const ZIP_DOCUMENT = new Set(['.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.epub', '.dotx', '.potx', '.xltx']);
+
+/**
+ * Files in a skill that can run or carry code but that the scanner cannot
+ * read. Saying OK about them would be a guess. The content is checked too, so
+ * renaming a program to notes.dat does not hide it.
+ */
+export function unreadableFiles(skillDir: string): string[] {
+    const found: string[] = [];
+    const visit = (dir: string, depth: number) => {
+        let entries: fs.Dirent[];
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const entry of entries) {
+            if (found.length >= 50) return;
+            const full = path.join(dir, entry.name);
+            const relative = path.relative(skillDir, full);
+            if (entry.isDirectory()) {
+                if (entry.name === '.git') continue;
+                // Installed dependencies are not scanned; a skill that ships them must say so.
+                if (entry.name === 'node_modules' || depth >= MAX_DEPTH) found.push(`${relative}/`);
+                else visit(full, depth + 1);
+                continue;
+            }
+            if (!entry.isFile()) continue;
+            const ext = path.extname(entry.name).toLowerCase();
+            if (READABLE.has(ext)) continue;
+            if (UNREADABLE_CODE_EXTENSIONS.has(ext)) { found.push(relative); continue; }
+            try {
+                const handle = fs.openSync(full, 'r');
+                const head = Buffer.alloc(4);
+                try { fs.readSync(handle, head, 0, 4, 0); } finally { fs.closeSync(handle); }
+                const magic = head.toString('hex');
+                if (RUNNABLE_MAGIC.some(pattern => pattern.test(magic)) && !(ZIP_DOCUMENT.has(ext) && magic === '504b0304')) found.push(relative);
+            } catch { found.push(relative); }
+        }
+    };
+    visit(skillDir, 0);
+    return found.sort();
+}
+
 /** One skill's verdict: CRITICAL blocks, HIGH needs review, anything less is OK. */
-export function summarizeSkill(skillDir: string, results: ScanResult[], summary?: ScanSummary): SkillAuditResult {
+export function summarizeSkill(skillDir: string, results: ScanResult[], summary?: ScanSummary, unreadable: string[] = []): SkillAuditResult {
     const findings: SkillAuditFinding[] = results.flatMap(result => result.findings
         .filter(finding => !finding.waived)
         .map(finding => ({
@@ -115,15 +162,19 @@ export function summarizeSkill(skillDir: string, results: ScanResult[], summary?
     const worstSeverity = findings[0]?.severity || 'none';
     const skippedFiles = summary?.files_skipped || 0;
     // Files that were not read cannot be vouched for: at least REVIEW.
-    const verdict: SkillVerdict = worstSeverity === 'critical' ? 'block' : worstSeverity === 'high' || skippedFiles > 0 ? 'review' : 'ok';
-    return { skill: path.basename(skillDir), path: skillDir, verdict, worstSeverity, files: summary?.files_scanned ?? results.length, ...(skippedFiles ? { skippedFiles } : {}), findings };
+    const verdict: SkillVerdict = worstSeverity === 'critical' ? 'block' : worstSeverity === 'high' || skippedFiles > 0 || unreadable.length > 0 ? 'review' : 'ok';
+    return { skill: path.basename(skillDir), path: skillDir, verdict, worstSeverity, files: summary?.files_scanned ?? results.length, ...(skippedFiles ? { skippedFiles } : {}), ...(unreadable.length ? { unreadable } : {}), findings };
 }
 
 /** Scan one skill as untrusted content (its own ignore files and comments do not apply). */
 export async function auditSkill(skillDir: string): Promise<SkillAuditResult> {
     const summary = {} as ScanSummary;
     const results = await scanFiles(skillDir, { untrusted: true, summaryOut: summary });
-    return summarizeSkill(skillDir, results, summary);
+    return summarizeSkill(skillDir, results, summary, unreadableFiles(skillDir));
+}
+
+function listFiles(files: string[]): string {
+    return files.slice(0, 3).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '');
 }
 
 const LABEL: Record<SkillVerdict, string> = { block: 'BLOCK ', review: 'REVIEW', ok: 'OK    ' };
@@ -137,6 +188,7 @@ export function formatSkillAudit(results: SkillAuditResult[], color: (verdict: S
         lines.push(`${color(result.verdict, LABEL[result.verdict])}  ${result.skill}  ${result.path}`);
         if (result.verdict === 'ok') continue;
         if (result.skippedFiles) lines.push(`          ${result.skippedFiles} file(s) were not scanned (too large or too many); review them by hand.`);
+        if (result.unreadable) lines.push(`          Cannot read ${listFiles(result.unreadable)}: compiled, archived or in another language. Review by hand.`);
         for (const finding of result.findings.filter(f => RANK[f.severity] >= 3).slice(0, 3)) {
             lines.push(`          ${finding.severity.toUpperCase()} ${finding.rule_id}  ${finding.file}:${finding.line}  ${finding.message}`);
         }
@@ -210,7 +262,17 @@ export interface GuardDecision {
 /** The hook's answer for scanned skills: only a critical finding stops the call. */
 export function guardDecision(results: SkillAuditResult[], mode: GuardMode): GuardDecision | undefined {
     const blocked = results.filter(result => result.verdict === 'block');
-    if (mode === 'off' || blocked.length === 0) return undefined;
+    if (mode === 'off') return undefined;
+    if (blocked.length === 0) {
+        // Nothing bad was found, but part of the skill was never looked at.
+        const partial = results.filter(result => result.unreadable?.length || result.skippedFiles);
+        if (partial.length === 0) return undefined;
+        const reason = partial.map(result => `PromptSonar could not check all of skill "${result.skill}" (${result.path}): ${[
+            result.unreadable?.length ? `it cannot read ${listFiles(result.unreadable)}` : '',
+            result.skippedFiles ? `${result.skippedFiles} file(s) are too large or too many` : '',
+        ].filter(Boolean).join('; ')}. Load it only if you trust where it came from.`).join('\n');
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } };
+    }
     const lines = blocked.flatMap(result => [
         result.worstSeverity === 'unknown'
             ? `PromptSonar could not finish checking skill "${result.skill}" (${result.path}):`

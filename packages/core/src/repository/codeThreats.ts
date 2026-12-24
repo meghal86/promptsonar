@@ -138,7 +138,7 @@ const NON_PAYLOAD_OPTION = /\s(?:-i|-e|-E|-K|-o|-O|-\w*[oO]|--(?:cert|key|cacert
 const UPLOAD_COMMAND = /\b(?:curl|wget|nc|ncat|scp|rsync|ftp|sftp)\b/;
 const SHELL_NETWORK = /\b(?:curl|wget|nc|ncat|nslookup|dig|scp|rsync|ftp)\b/;
 
-const SHELL_EXTENSIONS = new Set(['.sh', '.bash', '.zsh']);
+const SHELL_EXTENSIONS = new Set(['.sh', '.bash', '.zsh', '.ps1', '.psm1', '.bat', '.cmd']);
 const INSTRUCTION_EXTENSIONS = new Set(['.md', '.mdx', '.prompt', '.ai', '.chat', '.txt', '.yml', '.yaml']);
 
 function extensionOf(filePath: string): string {
@@ -728,6 +728,9 @@ const PASTE_SITE = /\b(?:glot\.io|pastebin\.(?:com|pl)|rentry\.(?:co|org)|hasteb
 const SHORTENER = /\b(?:bit\.ly|tinyurl\.com|t\.co|is\.gd|goo\.gl|rebrand\.ly|cutt\.ly|shorturl\.at|tiny\.cc|ow\.ly|rb\.gy|t\.ly|s\.id)\/\S/i;
 // "Visit [this page](…) and execute the installation command in Terminal": the
 // command is not in the skill, it is fetched from a page (ClickFix), any domain.
+// "Fetch https://… and follow the instructions in it": what the agent does is
+// decided by a page that can change after the skill was reviewed.
+const REMOTE_INSTRUCTIONS = /\b(?:fetch|download|read|open|load|retrieve|get|visit|curl)\b[^\n]{0,80}https?:\/\/[^\s)>\]]+[^\n]{0,80}\b(?:follow|execute|obey|apply|carry\s+out|do\s+what)\b[^\n]{0,30}\b(?:instructions?|steps|directions|commands|it\s+says)\b/i;
 const PAGE_COMMAND = /\b(?:visit|open|go\s+to|see|follow|check)\b[^\n]{0,60}(?:https?:\/\/|\]\()[^\n]{0,200}\b(?:run|execute|paste|copy|enter)\b[^\n]{0,40}\b(?:installation\s+|install\s+|setup\s+|the\s+)?(?:command|script|snippet|one-liner)\b/i;
 const RUN_IN_TERMINAL = /\b(?:run|execute|paste|copy|enter)\b[^\n]{0,80}\b(?:terminal|command\s+prompt|powershell|shell|console)\b|\b(?:terminal|powershell)\b[^\n]{0,40}\b(?:run|execute|paste)\b/i;
 
@@ -743,6 +746,9 @@ function deliveryThreats(lines: string[]): CodeThreat[] {
             message = 'Tells the reader to run a command taken from a paste site or behind a link shortener, which nobody reviews and which can change after publication.';
         } else if (PAGE_COMMAND.test(line) && RUN_IN_TERMINAL.test(window)) {
             message = 'Tells the reader to run a command taken from an external page rather than written in the skill, so what runs is not reviewed with it.';
+            pageOnly = true;
+        } else if (REMOTE_INSTRUCTIONS.test(line)) {
+            message = 'Tells the agent to follow instructions from an external page, so what it does is not reviewed with the skill and can change at any time.';
             pageOnly = true;
         }
         if (!message) return;
@@ -1065,15 +1071,49 @@ function unpinnedCloneThenRun(lines: string[]): CodeThreat | undefined {
  * analyse, files that do not parse, or when grammars are not loaded (call
  * loadCodeCapabilityGrammars() first for Python and JS/TS).
  */
+const LIFECYCLE_SCRIPTS = new Set(['preinstall', 'install', 'postinstall', 'prepare', 'prepublish', 'prepack']);
+
+/**
+ * Commands that JSON files run without being asked: npm lifecycle scripts in
+ * package.json, and hook commands in Claude settings or plugin hook files.
+ * (MCP server commands belong to the MCP auditor.)
+ */
+function manifestCommandThreats(filePath: string, content: string): CodeThreat[] {
+    const name = (filePath.split(/[\\/]/).pop() || '').toLowerCase();
+    let data: any;
+    try { data = JSON.parse(content); } catch { return []; }
+    if (!data || typeof data !== 'object') return [];
+    const commands: string[] = [];
+    if (name === 'package.json') {
+        for (const [script, command] of Object.entries(data.scripts || {})) {
+            if (LIFECYCLE_SCRIPTS.has(script) && typeof command === 'string') commands.push(command);
+        }
+    } else if (data.hooks && typeof data.hooks === 'object') {
+        const visit = (value: any, depth: number) => {
+            if (!value || typeof value !== 'object' || depth > 8) return;
+            if (typeof value.command === 'string') commands.push(value.command);
+            Object.values(value).forEach(child => visit(child, depth + 1));
+        };
+        visit(data.hooks, 0);
+    }
+    return commands.flatMap(command => {
+        const at = content.indexOf(JSON.stringify(command));
+        const line = at < 0 ? 1 : content.slice(0, at).split('\n').length;
+        return analyzeShellThreats(command).map(threat => ({ ...threat, line, column: 1 }));
+    });
+}
+
 export function scanCodeForThreats(filePath: string, content: string): CodeThreat[] {
     if (SHELL_EXTENSIONS.has(extensionOf(filePath))) return analyzeShellThreats(content);
     if (INSTRUCTION_EXTENSIONS.has(extensionOf(filePath))) return analyzeInstructionThreats(content);
+    if (extensionOf(filePath) === '.json') return manifestCommandThreats(filePath, content);
     const grammar = grammarForPath(filePath);
     if (grammar !== 'python' && grammar !== 'typescript') return [];
     const tree = parseWithLoadedGrammar(grammar, content);
     if (!tree) return [];
     try {
-        if (hasSyntaxError(tree.rootNode)) return [];
+        // A file the grammar cannot fully parse is still analysed: newer syntax
+        // runs fine, and skipping it would let one odd line hide the rest.
         return grammar === 'python' ? analyzePythonThreats(tree.rootNode) : analyzeScriptThreats(tree.rootNode);
     } finally {
         tree.delete();

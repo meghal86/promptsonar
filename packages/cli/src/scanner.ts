@@ -594,7 +594,7 @@ function computePillarScores(findings: ScanFinding[]): Record<string, number> {
     return pillars;
 }
 
-const SUPPORTED_EXTENSIONS = [
+export const SUPPORTED_EXTENSIONS = [
     '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
     '.py',
     '.rs',
@@ -605,10 +605,10 @@ const SUPPORTED_EXTENSIONS = [
     '.json', '.yml', '.yaml',
     '.md', '.txt',
     // Shell scripts are read only for script threats and hardcoded secrets.
-    '.sh', '.bash',
+    '.sh', '.bash', '.zsh', '.ps1', '.psm1', '.bat', '.cmd',
 ];
 
-const SCRIPT_ONLY_EXTENSIONS = new Set(['.sh', '.bash']);
+const SCRIPT_ONLY_EXTENSIONS = new Set(['.sh', '.bash', '.zsh', '.ps1', '.psm1', '.bat', '.cmd']);
 
 const SUPPORTED_MARKDOWN_PROMPT_FILES = new Set([
     'skill.md',

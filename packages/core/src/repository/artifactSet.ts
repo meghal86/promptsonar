@@ -18,6 +18,18 @@ export function isRecognizedMcpConfig(filePath: string): boolean {
         || normalized === 'claude_desktop_config.json';
 }
 
+/** Files that can run or carry code but cannot be checked as text: never report a skill holding one as clean. */
+export const UNREADABLE_CODE_EXTENSIONS = new Set([
+    // compiled or native
+    '.pyc', '.pyo', '.so', '.dylib', '.dll', '.exe', '.node', '.wasm', '.jar', '.class', '.scpt', '.msi', '.pkg', '.dmg', '.deb', '.rpm',
+    // archives
+    '.zip', '.gz', '.tgz', '.tar', '.bz2', '.xz', '.7z', '.rar', '.whl', '.egg',
+    // scripts in languages the scanner does not read
+    '.rb', '.pl', '.php', '.lua', '.vbs', '.wsf', '.hta', '.applescript', '.fish', '.tcl', '.ahk',
+    // Office files with macros
+    '.docm', '.xlsm', '.pptm',
+]);
+
 /** Files the cross-file data-flow pass reads (Python, JS/TS, shell). */
 export const CROSS_FILE_EXTENSIONS = new Set(['.py', '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.sh', '.bash', '.zsh']);
 

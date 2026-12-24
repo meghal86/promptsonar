@@ -19,7 +19,8 @@ Requires Node.js 20 or later (the plugin runs `@promptsonar/cli` through `npx`).
   the skill's folder. If it finds a critical issue (a hidden download-and-run
   command, credential exfiltration, a password-protected "prerequisite"
   download, prompt injection), Claude Code asks you before the skill is loaded
-  and shows the findings. Results are cached until the skill's files change.
+  and shows the findings. It also asks when a
+  skill contains files it cannot read, such as compiled code. Results are cached until the skill's files change.
   Set `PROMPTSONAR_SKILL_GUARD=deny` to refuse such skills outright, or `off` to
   turn the guard off. A check that takes too long asks you instead of passing.
   If the scanner cannot start at all (for example, no network on first use), the
@@ -35,6 +36,15 @@ Requires Node.js 20 or later (the plugin runs `@promptsonar/cli` through `npx`).
 Typing `/skill-name` yourself does not go through the guard (Claude Code does
 not run tool hooks for skills you invoke directly); run
 `/promptsonar:audit-skills` to check those.
+
+## What it runs and sends
+
+- The hook and commands run one npm package, `@promptsonar/cli`, at the exact
+  version pinned in this plugin, through `npx`. The first run downloads it (and
+  its dependencies) from npm; after that it comes from npm's cache.
+- It reads skill folders and MCP config files. It writes one cache file,
+  `~/.cache/promptsonar/skill-guard.json`, holding results and file hashes.
+- It sends nothing: no telemetry, no LLM calls, no uploads.
 
 ## Accuracy
 

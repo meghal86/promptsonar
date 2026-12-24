@@ -2,8 +2,18 @@
   "name": "promptsonar",
   "version": "1.6.0",
   "description": "Checks every skill before Claude loads it, and audits installed skills and MCP servers. Local and deterministic: no LLM calls, nothing leaves your machine.",
+  "author": {
+    "name": "Meghal Parikh",
+    "url": "https://github.com/meghal86"
+  },
   "homepage": "https://github.com/meghal86/promptsonar",
   "repository": "https://github.com/meghal86/promptsonar",
   "license": "MIT",
-  "keywords": ["security", "agent-skills", "mcp", "prompt-injection", "supply-chain"]
+  "keywords": [
+    "security",
+    "agent-skills",
+    "mcp",
+    "prompt-injection",
+    "supply-chain"
+  ]
 }

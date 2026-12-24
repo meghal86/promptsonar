@@ -245,7 +245,7 @@ function computePillarScores(findings: ScanFinding[]): Record<string, number> {
 const SUPPORTED_EXTENSIONS = [
     '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.rs', '.java', '.go', '.cs',
     '.prompt', '.ai', '.chat', '.json', '.yml', '.yaml', '.md', '.txt',
-    '.sh', '.bash',
+    '.sh', '.bash', '.zsh', '.ps1', '.psm1', '.bat', '.cmd',
 ];
 
 const SUPPORTED_MARKDOWN_PROMPT_FILES = new Set([
@@ -306,7 +306,7 @@ const DEFAULT_IGNORE_PATTERNS = [
 const MAX_FILE_SIZE_BYTES = 1024 * 1024;
 
 // Shell scripts are read only for script threats.
-const SCRIPT_ONLY_EXTENSIONS = new Set(['.sh', '.bash']);
+const SCRIPT_ONLY_EXTENSIONS = new Set(['.sh', '.bash', '.zsh', '.ps1', '.psm1', '.bat', '.cmd']);
 
 /** Script behaviour (credential exfiltration, download-and-execute), as the CLI reports it. */
 /** One script/instruction threat as an Action finding (no suppressions applied). */

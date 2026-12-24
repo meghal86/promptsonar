@@ -239,7 +239,9 @@ before it runs. See the [runtime API guide](docs/runtime-api.md),
 - Reads files up to 1 MB and up to 2,000 files per scan, and says so when
   something was left out.
 - `audit-skills` and the Claude Code plugin ignore a skill's own ignore files
-  and comments, so a skill cannot hide its findings.
+  and comments, so a skill cannot hide its findings. Files they cannot read
+  (compiled code, archives, other scripting languages) make a skill REVIEW,
+  never OK. Text inside PDF and Office documents is not checked.
 
 For documented exceptions, use `.promptsonar-waivers.yaml` or inline
 `promptsonar-ignore` comments; see [docs/suppressions.md](docs/suppressions.md).
