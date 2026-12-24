@@ -15,6 +15,10 @@ describe('VS Code manifest commands', () => {
         expect(commands).toContain('promptsonar.openPlayground');
     });
 
+    it('starts with VS Code, so live diagnostics do not wait for the panel or a command', () => {
+        expect(manifest.activationEvents).toContain('onStartupFinished');
+    });
+
     it('depends on the workflow-aware core package', () => {
         expect(manifest.dependencies['@promptsonar/core']).toBe('^1.6.0');
     });

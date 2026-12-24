@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0
+
+- **Warnings now appear on their own.** The extension starts with VS Code.
+  Before, it stayed off until you opened the PromptSonar panel or ran a
+  command, so a risky file showed no warning.
+- Checks scripts (Python, JavaScript/TypeScript, shell) and skill instructions
+  for credential theft, download-and-run, persistence, destructive commands
+  and instructions that hide actions from you. Credential theft is CRITICAL
+  only when the credential's value reaches the network call.
+- Audits Claude Desktop's `claude_desktop_config.json` like other MCP configs.
+- Fewer false alarms: quoted attack examples, made-up sample keys and author
+  emails are lowered to MEDIUM.
+- "Open Playground" opens the web playground.
+- The editor checks one file at a time. Use
+  `npx @promptsonar/cli audit-skills` to catch theft split across files.
+
 ## 1.1.0 - 2026-05-20
 - Add PromptSonar v1.1.0 engine updates.
 - Align Marketplace release with CLI/core MCP audit launch.

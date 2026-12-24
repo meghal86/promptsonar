@@ -27,6 +27,9 @@
         "Linters",
         "Machine Learning"
     ],
+    "activationEvents": [
+        "onStartupFinished"
+    ],
     "main": "./dist/client/extension.js",
     "contributes": {
         "commands": [

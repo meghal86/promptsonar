@@ -542,7 +542,7 @@ export function activate(context: ExtensionContext) {
             window.showInformationMessage(`PromptSonar SARIF exported to ${outputUri.fsPath}`);
         }),
         commands.registerCommand('promptsonar.openPlayground', async () => {
-            await vscode.env.openExternal(Uri.parse('https://github.com/meghal86/promptsonar#readme'));
+            await vscode.env.openExternal(Uri.parse('https://promptsonar.vercel.app'));
         })
     );
 

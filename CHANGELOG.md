@@ -73,6 +73,12 @@ that made the GitHub Action miss MCP configs. See the
   production advisories remain, all through `@actions/artifact` in the GitHub
   Action, whose only offered fix is a downgrade.
 
+### VS Code extension
+- **Warnings appear without opening the panel.** The extension had no start-up
+  trigger, so it stayed off until the PromptSonar panel was opened or a command
+  was run. It now starts with VS Code and checks open files.
+- "Open Playground" opens the web playground instead of the README.
+
 ### Claude Code plugin
 - **Install with `/plugin marketplace add meghal86/promptsonar` and
   `/plugin install promptsonar@promptsonar`.** A PreToolUse hook scans each
