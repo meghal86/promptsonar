@@ -48,6 +48,11 @@ jobs:
             exit 1
           fi
 
+      # Claude Code installs the plugin from this branch. If it pins a version
+      # that is not on npm, the skill guard cannot start and skills load unchecked.
+      - name: Plugin points at a published CLI version
+        run: npm view "@promptsonar/cli@$(node -p "require('./plugins/promptsonar/.claude-plugin/plugin.json').version")" version | grep .
+
       - name: Lint
         run: npm run lint
 

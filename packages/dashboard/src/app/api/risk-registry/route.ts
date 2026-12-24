@@ -1,35 +1,12 @@
 import { NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase';
 
+// There are no user accounts, so saved scans have no owner to check against:
+// this route never reads the database (it used the service-role key, which
+// bypasses row-level security). Restore the query only behind authentication.
 export async function GET() {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    return NextResponse.json({ 
-      incidents: [],
-      storageConfigured: false,
-      message: 'No risk list is available because persistent storage is not configured.'
-    });
-  }
-
-  // Fetch highest risk prompts from Database
-  const { data, error } = await supabase
-    .from('prompts')
-    .select('id, scan_id, score, rule_id, status, created_at')
-    .lte('score', 70) // Only fetch high risk / failing
-    .order('created_at', { ascending: false })
-    .limit(30);
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  const incidents = data.map(d => ({
-    id: d.id,
-    project: `Scan ${d.scan_id || 'Global'}`,
-    score: d.score,
-    rule: d.rule_id,
-    status: d.status,
-    ts: d.created_at
-  }));
-
-  return NextResponse.json({ incidents });
+  return NextResponse.json({
+    incidents: [],
+    storageConfigured: false,
+    message: 'No risk list is available because persistent storage is not configured.'
+  });
 }

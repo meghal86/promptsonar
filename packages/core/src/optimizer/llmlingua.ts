@@ -64,19 +64,11 @@ except Exception as e:
 
         pyProcess.on('close', (code) => {
             if (code !== 0) {
-                // Return a mock result if python/llmlingua is not properly configured on the system yet
-                // so the extension Webview UI can still gracefully display ROI metrics simulated.
-                const simulatedRatio = 0.78; // ~22% token reduction
-                const mockTokens = Math.max(1, Math.round(promptText.length / 4)); // ~4 chars per token
-                const mockCompressed = Math.max(1, Math.round(mockTokens * simulatedRatio));
-
-                resolve({
-                    originalText: promptText,
-                    compressedText: promptText.substring(0, Math.floor(promptText.length * simulatedRatio)) + "... [LLMLingua SIMULATION]",
-                    originalTokens: mockTokens,
-                    compressedTokens: mockCompressed,
-                    compressionRatio: "(Simulated 22%)",
-                });
+                // Never invent a result: callers write compressedText over the
+                // user's prompt and show the token counts as real savings.
+                let reason = errorData.trim().split('\n').pop() || `python3 exited with code ${code}`;
+                try { reason = JSON.parse(outputData.trim()).error || reason; } catch { /* not JSON */ }
+                reject(new Error(`LLMLingua is not available: ${reason}`));
             } else {
                 try {
                     const parsed = JSON.parse(outputData.trim());
@@ -95,6 +87,9 @@ except Exception as e:
                 }
             }
         });
+
+        pyProcess.on('error', () => reject(new Error('LLMLingua is not available: python3 was not found. Install Python 3, then run: pip install llmlingua')));
+        pyProcess.stdin.on('error', () => { /* the process exited early; 'close' reports why */ });
 
         // Write the prompt to stdin and close
         pyProcess.stdin.write(promptText);

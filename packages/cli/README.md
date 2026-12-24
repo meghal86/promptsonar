@@ -1,16 +1,16 @@
 # @promptsonar/cli
 
-CLI for PromptSonar: local-first static security scanning for AI prompts, agent instructions, MCP configs, and CI workflows.
+Check AI agent skills, MCP configs, agent instructions and prompts for credential theft, download-and-run, prompt injection and over-broad access. Runs locally, with no LLM calls. Requires Node.js 20 or later.
 
 ```bash
-npm install -g @promptsonar/cli
-promptsonar scan .
-```
+# Check every agent skill installed on this machine
+npx @promptsonar/cli audit-skills
 
-No install:
+# Audit the MCP servers your tools use
+npx @promptsonar/cli audit-mcp
 
-```bash
-npx @promptsonar/cli scan .
+# Scan this folder
+npx @promptsonar/cli scan
 ```
 
 ## Commands
@@ -24,31 +24,21 @@ promptsonar sbom ./src --output prompt-sbom.json
 promptsonar demo
 ```
 
-## Repo Scan Behavior
+## What a scan covers
 
-Workspace scans are local and bounded for large repositories:
+- Respects `.gitignore` and `.promptsonarignore` (path patterns).
+- Skips dependencies, build output, caches, images, fonts and lockfiles.
+- Reads `docs/`, `tests/` and `examples/` too, and shows findings there as LOW.
+- Reads files up to 1 MB and up to 2,000 files per scan, and says so when
+  something was left out.
+- `audit-skills` ignores a skill's own ignore files and comments, so a skill
+  cannot hide its findings.
 
-- Respects `.gitignore`.
-- Respects `.promptsonarignore`.
-- Skips common dependency, build, cache, coverage, docs, tests, benchmark, result, asset, map, and lockfile paths.
-- Skips files larger than 1 MB by default.
-- Caps scans at 2,000 files by default.
-- Deduplicates repeated findings and summarizes noisy low-risk findings in reports.
-
-Use `.promptsonarignore` for path-only exclusions:
-
-```gitignore
-examples/**
-fixtures/vulnerable/**
-results/**
-```
-
-Use `.promptsonar-waivers.yaml` or inline `promptsonar-ignore` comments for reviewed rule-specific suppressions.
+Use `.promptsonar-waivers.yaml` or inline `promptsonar-ignore` comments for
+reviewed, rule-specific exceptions.
 
 ## Notes
 
-- Zero LLM calls.
-- Runs locally.
 - Maps supported security findings to OWASP LLM Top 10.
 - Static-analysis findings are signals and require review.
 

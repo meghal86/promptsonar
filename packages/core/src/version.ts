@@ -4,4 +4,4 @@
  * engine and CLI print (reports, SARIF, --version). The release-hygiene check
  * fails CI if any package.json or this constant disagree.
  */
-export const PROMPTSONAR_VERSION = '1.6.0';
+export const PROMPTSONAR_VERSION = '1.6.1';

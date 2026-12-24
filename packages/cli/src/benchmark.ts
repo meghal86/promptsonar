@@ -115,6 +115,7 @@ function findingsAccuracy(actual: string[], expected: string[]): number {
 }
 
 function loadManifest(datasetPath: string): BenchmarkManifest {
+    if (!fs.existsSync(datasetPath)) throw new Error(`Dataset not found at ${datasetPath}. It ships with the source repository, not the npm package: https://github.com/meghal86/promptsonar/tree/main/benchmarks`);
     const manifestPath = fs.statSync(datasetPath).isDirectory()
         ? path.join(datasetPath, 'cases.json')
         : datasetPath;

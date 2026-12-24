@@ -11,7 +11,7 @@ leaves your machine.
 /plugin install promptsonar@promptsonar
 ```
 
-Requires Node.js 18 or later (the plugin runs `@promptsonar/cli` through `npx`).
+Requires Node.js 20 or later (the plugin runs `@promptsonar/cli` through `npx`).
 
 ## What it does
 
@@ -21,7 +21,9 @@ Requires Node.js 18 or later (the plugin runs `@promptsonar/cli` through `npx`).
   download, prompt injection), Claude Code asks you before the skill is loaded
   and shows the findings. Results are cached until the skill's files change.
   Set `PROMPTSONAR_SKILL_GUARD=deny` to refuse such skills outright, or `off` to
-  turn the guard off. If the check itself fails, the skill loads as usual.
+  turn the guard off. A check that takes too long asks you instead of passing.
+  If the scanner cannot start at all (for example, no network on first use), the
+  skill loads as usual.
 - **`/promptsonar:audit-skills [folder]`** checks every installed skill (Claude
   Code skills and plugins, Codex, OpenCode, Hermes, Gemini, this project), or
   one folder, and rates each BLOCK, REVIEW or OK.

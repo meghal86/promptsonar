@@ -27,6 +27,7 @@ const nextConfig = {
     '/api/repository/batch': SCAN_ASSET_INCLUDES,
     '/api/repository/fix': SCAN_ASSET_INCLUDES,
     '/api/playground': SCAN_ASSET_INCLUDES,
+    '/api/skill-url': SCAN_ASSET_INCLUDES,
   },
   // The repository scanner uses tree-sitter wasm parsers and filesystem glob
   // walking; these must load from node_modules at runtime, not be bundled.
@@ -40,16 +41,13 @@ const nextConfig = {
   ],
   async redirects() {
     const redirects = [
-      {
-        source: '/overview',
-        destination: '/projects',
-        permanent: false,
-      },
-      {
-        source: '/settings',
-        destination: '/settings/billing',
-        permanent: false,
-      },
+      // Pages without a working backend (mock login, billing, sample policies,
+      // "coming soon" screens) are not served: there are no accounts, plans or
+      // saved scans. Remove an entry when the page does something real.
+      ...[
+        '/login', '/overview', '/settings', '/settings/:path*', '/policies',
+        '/projects', '/projects/:path*', '/history', '/risk-registry', '/intelligence',
+      ].map((source) => ({ source, destination: '/', permanent: false })),
       // repository-v2 is the canonical repository surface (real scan engine +
       // scalable execution-flow graph + ported explorer UX). The earlier
       // /repository and /repository-explorer screens are retired and always

@@ -1,5 +1,6 @@
 "use client";
 
+import { linkParams } from "@/lib/tryLinks";
 import type {
   RepositoryExecutionReport,
   RepositoryPathConfidence,
@@ -360,12 +361,12 @@ export function RepositoryExplorer() {
   );
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    const params = linkParams(window.location);
     const scanId = params.get("scan") || params.get("scanId") || undefined;
     const section = params.get("section") || undefined;
     // Deep-link from marketing / homepage into the unified intake:
     //   ?example=mcp            preload a built-in example
-    //   ?paste=<text>&kind=...  carry the visitor's own prompt/artifact
+    //   #paste=<text>&kind=...  carry the visitor's own prompt/artifact
     const repoParam = params.get("repo");
     if (!scanId && repoParam) setGithubUrl(repoParam);
     const example = params.get("example");

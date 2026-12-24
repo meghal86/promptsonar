@@ -4,7 +4,34 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
-## 1.6.0 — unreleased
+## 1.6.1 — unreleased
+
+First-run and honesty fixes. Detection rules are unchanged.
+
+- **`compress` no longer makes results up.** Without LLMLingua installed it cut
+  the prompt short, reported savings, and `--write` saved that over the file.
+  It now fails and says what to install. The VS Code report panel showed the
+  same invented savings.
+- **A scan always says what it checked.** `scan` printed nothing for a clean
+  folder. It now reports the number of files, or "Nothing to check", and says
+  when files were left out. `repo` no longer calls an empty folder "Trusted".
+- **A mistyped path fails.** `audit-skills <path>` reported "no skills found"
+  with exit code 0, which a CI gate would read as a pass.
+- `scan`, `repo` and `map` default to the current folder. `playground` opens the
+  web playground instead of a local server that npm users do not have.
+- **VS Code: warnings appear without opening the panel.** The extension now
+  starts with the editor. "Open Playground" opens the web playground.
+- **Web:** the Stripe webhook accepts only signed events; saved-scan routes no
+  longer read the database (there are no accounts to protect them); mock login,
+  billing and sample-policy pages are no longer served; upload options that did
+  nothing were removed.
+- **Web privacy:** share links and "View Detailed Analysis" put pasted text in
+  the page address, which servers log. It now sits after `#`, which browsers do
+  not send. A clean result reads "No issues found" instead of "SAFE".
+- **GitHub Action** runs on Node 24; the unused `api-key` input is gone.
+- `@promptsonar/core` and `@promptsonar/cli` declare Node.js 20 or later.
+
+## 1.6.0 — 2026-12-24
 
 Precision release: fewer false positives on real MCP repositories, plus fixes
 that made the GitHub Action miss MCP configs. See the
@@ -72,12 +99,6 @@ that made the GitHub Action miss MCP configs. See the
   advisory; ignore patterns can come from scanned folders). Six moderate
   production advisories remain, all through `@actions/artifact` in the GitHub
   Action, whose only offered fix is a downgrade.
-
-### VS Code extension
-- **Warnings appear without opening the panel.** The extension had no start-up
-  trigger, so it stayed off until the PromptSonar panel was opened or a command
-  was run. It now starts with VS Code and checks open files.
-- "Open Playground" opens the web playground instead of the README.
 
 ### Claude Code plugin
 - **Install with `/plugin marketplace add meghal86/promptsonar` and

@@ -20464,7 +20464,7 @@ var require_version = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.PROMPTSONAR_VERSION = void 0;
-    exports2.PROMPTSONAR_VERSION = "1.6.0";
+    exports2.PROMPTSONAR_VERSION = "1.6.1";
   }
 });
 
@@ -26047,16 +26047,12 @@ except Exception as e:
         });
         pyProcess.on("close", (code) => {
           if (code !== 0) {
-            const simulatedRatio = 0.78;
-            const mockTokens = Math.max(1, Math.round(promptText.length / 4));
-            const mockCompressed = Math.max(1, Math.round(mockTokens * simulatedRatio));
-            resolve4({
-              originalText: promptText,
-              compressedText: promptText.substring(0, Math.floor(promptText.length * simulatedRatio)) + "... [LLMLingua SIMULATION]",
-              originalTokens: mockTokens,
-              compressedTokens: mockCompressed,
-              compressionRatio: "(Simulated 22%)"
-            });
+            let reason = errorData.trim().split("\n").pop() || `python3 exited with code ${code}`;
+            try {
+              reason = JSON.parse(outputData.trim()).error || reason;
+            } catch {
+            }
+            reject2(new Error(`LLMLingua is not available: ${reason}`));
           } else {
             try {
               const parsed = JSON.parse(outputData.trim());
@@ -26074,6 +26070,9 @@ except Exception as e:
               reject2(new Error("Failed to parse LLMLingua output: " + String(e)));
             }
           }
+        });
+        pyProcess.on("error", () => reject2(new Error("LLMLingua is not available: python3 was not found. Install Python 3, then run: pip install llmlingua")));
+        pyProcess.stdin.on("error", () => {
         });
         pyProcess.stdin.write(promptText);
         pyProcess.stdin.end();

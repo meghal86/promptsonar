@@ -4,10 +4,11 @@ import { Command } from 'commander';
 import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
-import { scanFiles, generateSarif, ScanResult, scoreFromFindings, loadRepositoryIgnorePatterns } from './scanner';
-import { formatJson, formatTerminal, getExitCode, formatArticle19, normalizeFailOn, VALID_FAIL_ON } from './formatters';
+import { scanFiles, generateSarif, ScanResult, type ScanSummary, scoreFromFindings, loadRepositoryIgnorePatterns } from './scanner';
+import { formatJson, formatNoFindings, formatTerminal, getExitCode, formatArticle19, normalizeFailOn, VALID_FAIL_ON } from './formatters';
 import { generateHtmlReport, calculateROI, compressPromptLLMLingua, generatePromptSBOM, parseGovernancePolicy, evaluateGovernancePolicy, validatePromptAgainstContract, runCrossModelEvaluation, auditDiscoveredMcpConfigs, getMcpExitCode, McpAuditResult, evaluatePrompt, compareModelOutputs, ModelComparisonInput, ModelComparisonResult, analyzeRepositoryExecution, evaluateRepositoryWithClosure, loadCodeCapabilityGrammars, PROMPTSONAR_VERSION, LocalCheckoutSource, formatRepositoryReportHtml, formatRepositoryReportJson, formatRepositoryReportSarif, RepositoryExecutionReport, computeDeterministicEdits, applyDeterministicFixes, contextualVerdictLabel, contextualVerdictToSarifLevel, severityToSarifRank, severityToSecuritySeverity, shouldIncludeIssueInSarif, normalizeMcpAuditResultsContextual, type RepositoryClosureEvaluationResult, type ScanBudget } from '@promptsonar/core';
 import * as os from 'os';
+import { spawn } from 'child_process';
 import { runPromptTests } from './tester';
 import { auditSkill, defaultSkillRoots, discoverSkillDirs, formatSkillAudit, type SkillAuditResult } from './skillAudit';
 import { runSkillGuard } from './skillGuard';
@@ -241,6 +242,11 @@ function formatRepositoryTerminal(report: RepositoryExecutionReport): string {
     lines.push(`Repository: ${report.repository.name}`);
     lines.push('');
     lines.push(chalk.bold('1. Trust Status'));
+    if (summary.scanStats && summary.scanStats.filesScanned === 0) {
+        // Nothing was read, so nothing can be called trusted.
+        lines.push(`  ${chalk.yellow('Nothing to check: no prompts, skills, agent instructions, MCP configs or source files found here.')}`);
+        return lines.join('\n');
+    }
     lines.push(`  ${summary.trustStatus === 'High Risk' ? chalk.red(summary.trustStatus) : summary.trustStatus === 'Review Required' ? chalk.yellow(summary.trustStatus) : chalk.green(summary.trustStatus)}`);
     // Trust status reflects production artifacts only; documentation/test/fixture
     // findings are real but reported separately so they are not read as live risk.
@@ -399,7 +405,13 @@ function formatExecutionMapTerminal(report: RepositoryExecutionReport): string {
     return lines.join('\n');
 }
 
+/** A readable error instead of a raw ENOENT for a mistyped path. */
+function assertPathExists(targetPath: string): void {
+    if (!fs.existsSync(path.resolve(targetPath))) throw new Error(`path not found: ${targetPath}`);
+}
+
 async function buildRepositoryReport(targetPath: string, options: CliOptions): Promise<RepositoryBuildResult> {
+    assertPathExists(targetPath);
     const resolvedPath = path.resolve(targetPath);
     const scanRoot = fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isDirectory()
         ? resolvedPath
@@ -537,13 +549,13 @@ function fixPromptContent(content: string, ruleIds: string[], filePath: string):
 
 program
     .name('promptsonar')
-    .description('Static security scanner for LLM prompts')
+    .description('Static security scanner for AI agent skills, MCP configs, agent instructions and prompts. Local, no LLM calls.')
     .version(VERSION);
 
 program
     .command('scan')
     .description('Scan a directory or file for prompt vulnerabilities')
-    .argument('<path>', 'Path to file or directory to scan')
+    .argument('[path]', 'Path to file or directory to scan', '.')
     .option('-v, --verbose', 'Show detailed scan information')
     .option('--json', 'Output results in JSON format')
     .option('--sarif', 'Output results in SARIF format')
@@ -559,10 +571,13 @@ program
             // Validate the threshold before scanning so a mistyped --fail-on
             // fails fast instead of after a full scan (and never silently passes).
             normalizeFailOn(options.failOn);
+            assertPathExists(targetPath);
 
+            const scanSummary = {} as ScanSummary;
             const results = await scanFiles(targetPath, {
                 verbose: options.verbose,
-                waiverFile: options.waiver
+                waiverFile: options.waiver,
+                summaryOut: scanSummary,
             });
 
             if (options.fix) {
@@ -610,7 +625,7 @@ program
             } else if (options.json) {
                 output = formatJson(results);
             } else {
-                output = formatTerminal(results);
+                output = results.length > 0 ? formatTerminal(results) : formatNoFindings(targetPath, scanSummary);
             }
 
             // Write to file or print
@@ -693,7 +708,7 @@ program
 program
     .command('repo')
     .description('Analyze repository-level AI execution paths')
-    .argument('<path>', 'Path to repository, directory, or file to analyze')
+    .argument('[path]', 'Path to repository, directory, or file to analyze', '.')
     .option('-v, --verbose', 'Show detailed scan information')
     .option('--json', 'Output repository report as JSON')
     .option('--sarif', 'Output repository report as SARIF')
@@ -749,7 +764,7 @@ program
 program
     .command('map')
     .description('Build the repository AI execution graph')
-    .argument('<path>', 'Path to repository, directory, or file to map')
+    .argument('[path]', 'Path to repository, directory, or file to map', '.')
     .option('-v, --verbose', 'Show detailed scan information')
     .option('--json', 'Output execution graph as JSON')
     .option('--output <file>', 'Write output to a file')
@@ -1020,6 +1035,8 @@ program
     .action(async (targetPath: string | undefined, options: CliOptions) => {
         try {
             const threshold = normalizeFailOn(options.failOn);
+            // A mistyped path must not pass a CI gate as "no skills found".
+            if (targetPath) assertPathExists(targetPath);
             const roots = targetPath ? [path.resolve(targetPath)] : defaultSkillRoots();
             const skills = discoverSkillDirs(roots);
             const results: SkillAuditResult[] = [];
@@ -1178,6 +1195,7 @@ program
     .option('-v, --verbose', 'Show detailed scan information')
     .action(async (targetPath: string, options: CliOptions) => {
         try {
+            assertPathExists(targetPath);
             console.log(chalk.blue(`[PromptSonar] Scanning ${targetPath} for SBOM generation...`));
             const results = await scanFiles(targetPath, {
                 verbose: options.verbose
@@ -1206,6 +1224,7 @@ program
     .option('-v, --verbose', 'Show detailed scan information')
     .action(async (targetPath: string, options: CliOptions) => {
         try {
+            assertPathExists(targetPath);
             if (options.verbose) console.log(chalk.blue(`[PromptSonar] Scanning ${targetPath} for Export...`));
             const results = await scanFiles(targetPath, { verbose: options.verbose });
             
@@ -1257,8 +1276,8 @@ program
             console.log(chalk.bold.green('\n⚡️ Prompt Compression Completed successfully!'));
             console.log(chalk.cyan(`  Original Tokens:  `) + `${compression.originalTokens}`);
             console.log(chalk.cyan(`  Optimized Tokens: `) + chalk.green(`${compression.compressedTokens}`));
-            console.log(chalk.cyan(`  Token Savings:    `) + chalk.bold.green(`-${roi.compressionRatio}`));
-            console.log(chalk.cyan(`  ROI Impact:       `) + chalk.green.bold(`$${roi.dollarsSavedPer10kCalls.toFixed(2)} savings per 10k completions\n`));
+            console.log(chalk.cyan(`  Token Savings:    `) + chalk.bold.green(`${Math.round(100 * roi.tokensSaved / Math.max(1, compression.originalTokens))}%`));
+            console.log(chalk.cyan(`  ROI Impact:       `) + chalk.green.bold(`about $${roi.dollarsSavedPer10kCalls.toFixed(2)} per 10k calls, at $5 per 1M input tokens\n`));
             
             if (options.write) {
                 fs.writeFileSync(absolutePath, compression.compressedText, 'utf-8');
@@ -1517,19 +1536,18 @@ program
 
 program
     .command('playground')
-    .description('Launch the local visual PromptSonar Playground')
+    .description('Open the PromptSonar web playground in your browser')
     .action(() => {
-        const { exec } = require('child_process');
-        console.log(chalk.bold.magenta('\n🚀 Launching PromptSonar Interactive Playground...'));
-        console.log(chalk.cyan('Opening browser to:'));
-        console.log(chalk.green.bold('👉 http://localhost:3000/playground\n'));
-        console.log(chalk.dim('Make sure the dashboard server is running (npm run dev).'));
-        
-        exec('open http://localhost:3000/playground', (err: any) => {
-            if (err) {
-                console.log(chalk.yellow('Note: Failed to open browser automatically. Please open http://localhost:3000/playground manually.'));
-            }
-        });
+        const url = 'https://promptsonar.vercel.app';
+        console.log(`Opening ${chalk.cyan(url)}`);
+        console.log(chalk.dim('Text you scan there is sent to that site to be checked and is not stored. To keep everything on this machine, use: promptsonar scan <file>'));
+        const [command, args] = process.platform === 'darwin' ? ['open', [url]]
+            : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
+                : ['xdg-open', [url]];
+        // No browser (a server, CI): the printed link is enough.
+        const child = spawn(command as string, args as string[], { stdio: 'ignore', detached: true });
+        child.on('error', () => undefined);
+        child.unref();
     });
 
 program
@@ -1702,7 +1720,7 @@ program
     });
 
 program
-    .command('eval')
+    .command('eval', { hidden: true })
     .description('Reserved for future BYOK live model evaluation; use compare with pasted outputs today')
     .argument('<prompt>', 'Path to the prompt file')
     .option('--models <list>', 'Comma-separated list of models to evaluate', 'gpt-4o,claude-3.5')

@@ -3,7 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const repoRoot = path.resolve(__dirname, '..');
 const cli = path.join(repoRoot, 'packages/cli/dist/cli.js');
@@ -133,7 +133,15 @@ assert(fs.existsSync(exportPath), 'Article 19 export should be created');
 run('prompt tests', ['test', testConfig]);
 run('prompt contract validation', ['test-contracts', contractFile, '--prompt', safePrompt, '--vars', '{"input":"release notes"}']);
 run('cross-model compare', ['compare', '--prompt', safePrompt, '--outputs', modelOutputDir, '--expected-format', 'json', '--format', 'json']);
-run('compression fallback', ['compress', safePrompt]);
+// LLMLingua is optional. Without it, compress must fail and say so: it once
+// returned a truncated prompt with made-up savings.
+{
+  const result = spawnSync(process.execPath, [cli, 'compress', safePrompt], { encoding: 'utf8' });
+  if (/SIMULATION/.test(result.stdout) || (result.status !== 0 && !/LLMLingua is not available/.test(result.stderr))) {
+    throw new Error(`compress without LLMLingua: exit ${result.status}. ${result.stderr}`);
+  }
+  console.log('[pass] compress reports a missing LLMLingua instead of inventing a result');
+}
 
 const forbiddenPathParts = ['/.next/', '/node_modules/', '/dist/', '/results/', '/tmp/'];
 

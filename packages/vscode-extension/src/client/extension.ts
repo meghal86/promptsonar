@@ -563,11 +563,14 @@ export function activate(context: ExtensionContext) {
                     title: "PromptSonar: Compressing via LLMLingua-2...",
                     cancellable: false
                 }, async () => {
-                    const compressionResult = await compressPromptLLMLingua(text);
-                    if (compressionResult.compressedText) {
-                        window.showInformationMessage(`Compression Success! Saved ${compressionResult.originalTokens - compressionResult.compressedTokens} tokens.`);
-                    } else {
-                        window.showErrorMessage("LLMLingua compression failed or is unavailable locally.");
+                    // Without LLMLingua installed this rejects with what to install.
+                    try {
+                        const result = await compressPromptLLMLingua(text);
+                        const preview = await workspace.openTextDocument({ content: result.compressedText, language: doc.languageId });
+                        await window.showTextDocument(preview, { viewColumn: vscode.ViewColumn.Beside });
+                        window.showInformationMessage(`Compressed from ${result.originalTokens} to ${result.compressedTokens} tokens. Your file was not changed.`);
+                    } catch (error) {
+                        window.showErrorMessage(`PromptSonar: ${error instanceof Error ? error.message : String(error)}`);
                     }
                 });
 

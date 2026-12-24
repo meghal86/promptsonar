@@ -85,7 +85,7 @@ export class PromptSonarWebviewPanel {
                     </div>
                     <div class="bg-slate-900/50 p-4 rounded-lg">
                         <div class="text-slate-400 text-sm mb-1">Compression</div>
-                        <div class="text-2xl font-mono text-blue-400">-${roi.compressionRatio}</div>
+                        <div class="text-2xl font-mono text-blue-400">-${Math.round(100 * roi.tokensSaved / Math.max(1, compressionResult.originalTokens))}%</div>
                     </div>
                     <div class="bg-slate-900/50 p-4 rounded-lg border border-emerald-500/30">
                         <div class="text-emerald-500/80 text-sm mb-1 font-semibold">Savings per 10k Calls</div>

@@ -1,6 +1,6 @@
 import chalk from 'chalk';
 import { analyzeRootCause, contextualVerdictLabel, humanRuleName, PROMPTSONAR_VERSION } from '@promptsonar/core';
-import { ScanResult } from './scanner';
+import { ScanResult, type ScanSummary } from './scanner';
 
 const VERSION = PROMPTSONAR_VERSION;
 
@@ -109,6 +109,29 @@ export function formatJson(results: ScanResult[]): string {
 /**
  * Formats scan results as the exact terminal output matching the FRD v5.0 spec.
  */
+/** Why files were left out, in words. */
+const SKIP_REASON: Record<string, string> = {
+    max_files_exceeded: 'past the file limit',
+    file_too_large: 'larger than 1 MB',
+    scan_error: 'could not be read',
+};
+
+/** Terminal output for a scan without findings: say what was checked, and never call an empty or partial scan clean. */
+export function formatNoFindings(targetPath: string, summary: Partial<ScanSummary>): string {
+    const scanned = summary.files_scanned || 0;
+    const skipped = Object.entries(summary.skipped_reasons || {}).filter(([, count]) => count > 0);
+    const lines = [chalk.bold(`PromptSonar v${VERSION}`)];
+    if (scanned === 0 && skipped.length === 0) {
+        lines.push(chalk.yellow(`  Nothing to check in ${targetPath}: no prompts, skills, agent instructions, MCP configs or source files found.`));
+        return lines.join('\n');
+    }
+    if (scanned > 0) lines.push(chalk.green(`  ✓ No issues found in ${scanned} file${scanned === 1 ? '' : 's'}.`));
+    if (skipped.length > 0) {
+        lines.push(chalk.yellow(`  Not checked: ${skipped.map(([reason, count]) => `${count} file${count === 1 ? '' : 's'} ${SKIP_REASON[reason] || reason}`).join(', ')}. Scan a smaller folder to cover them.`));
+    }
+    return lines.join('\n');
+}
+
 export function formatTerminal(results: ScanResult[]): string {
     const lines: string[] = [];
     const DISPLAY_LIMIT = 200;
@@ -122,7 +145,7 @@ export function formatTerminal(results: ScanResult[]): string {
         lines.push(`  Files scanned: ${summary.files_scanned}`);
         lines.push(`  Files skipped: ${summary.files_skipped}`);
         if (Object.keys(summary.skipped_reasons).length > 0) {
-            lines.push(`  Skipped reasons: ${Object.entries(summary.skipped_reasons).map(([reason, count]) => `${reason}=${count}`).join(', ')}`);
+            lines.push(`  Not checked: ${Object.entries(summary.skipped_reasons).map(([reason, count]) => `${count} file${count === 1 ? '' : 's'} ${SKIP_REASON[reason] || reason}`).join(', ')}`);
         }
         lines.push(`  Findings: ${summary.findings_unique} unique${summary.findings_repeated > 0 ? `, ${summary.findings_repeated} repeated instances collapsed` : ''}`);
         if (summary.findings_summarized > 0) {

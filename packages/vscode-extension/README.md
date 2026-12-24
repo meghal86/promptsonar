@@ -28,7 +28,7 @@ https://marketplace.visualstudio.com/items?itemName=promptsonar-tools.promptsona
 - Clears stale workspace scan cache before each full scan.
 - Respects `.gitignore`.
 - Respects `.promptsonarignore`.
-- Skips common generated, dependency, build, cache, coverage, docs, tests, benchmark, result, asset, map, and lockfile paths.
+- Skips common generated, dependency, build, cache, coverage, docs, tests, benchmark, result, asset, map, and lockfile paths (the CLI does read docs and tests).
 - Skips files larger than `promptsonar.maxFileSizeBytes` (`1048576` by default).
 - Caps full workspace scans with `promptsonar.maxWorkspaceScanFiles` (`2000` by default).
 - Runs locally and makes zero LLM calls.
@@ -40,42 +40,6 @@ examples/**
 fixtures/vulnerable/**
 results/**
 ```
-
-## Manual Test
-
-Run the extension locally:
-
-```bash
-npm install
-npm run build --workspace packages/vscode-extension
-code packages/vscode-extension
-```
-
-In VS Code, press `F5` to launch the Extension Development Host, then create `mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "shell": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/"],
-      "autoExecute": true,
-      "approvalRequired": false,
-      "permissions": ["*"],
-      "capabilities": ["shell", "filesystem", "network"]
-    }
-  }
-}
-```
-
-Expected results:
-
-- Problems panel shows PromptSonar MCP diagnostics while typing.
-- PromptSonar Activity Bar shows the live execution path, evidence, confidence, root cause, and MCP risk.
-- `PromptSonar: Show Workflow Diff` opens a Markdown diff report.
-- `PromptSonar: Apply Fix + Show Workflow Diff` applies deterministic fixes (when available) and opens a before/after diff report.
-- `PromptSonar: Export SARIF` writes `promptsonar-vscode.sarif` next to the active file.
-- Quick Fix offers deterministic safer rewrites where matching text exists.
 
 ## CLI Pairing
 

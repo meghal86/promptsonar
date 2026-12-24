@@ -333,8 +333,8 @@ connection.onCodeAction((params) => {
         if (ruleId === 'eff_compression_potential') {
             codeActions.push(
                 CodeAction.create(
-                    '⚡ Compression available when licensed',
-                    Command.create('⚡ Compression available when licensed', 'promptsonar.compress', params.textDocument.uri, diag.range),
+                    '⚡ Compress this prompt (needs LLMLingua installed)',
+                    Command.create('⚡ Compress this prompt (needs LLMLingua installed)', 'promptsonar.compress', params.textDocument.uri, diag.range),
                     CodeActionKind.QuickFix
                 )
             );

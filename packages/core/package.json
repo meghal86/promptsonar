@@ -1,6 +1,6 @@
 {
   "name": "@promptsonar/core",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Engine for the PromptSonar static security scanner: MCP configs, agent instructions and prompts. Deterministic, zero LLM calls.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -45,6 +45,9 @@
     "ai-safety"
   ],
   "author": "Meghal Parikh",
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT",
   "type": "commonjs",
   "dependencies": {

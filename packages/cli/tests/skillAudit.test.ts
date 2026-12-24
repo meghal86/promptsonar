@@ -94,6 +94,24 @@ describe('plugin marketplace manifest', () => {
             expect(hooks.hooks.PreToolUse[0].hooks[0].command).toContain('guard-skill');
         }
     });
+
+    // Claude Code installs the plugin straight from main, so its pin must be a
+    // version that is already on npm (CI checks that): it may trail the
+    // repository version while a release is being prepared, never lead it.
+    it('every plugin file pins one CLI version, not newer than this repository', () => {
+        const pluginRoot = path.join(root, 'plugins', 'promptsonar');
+        const pins = new Set<string>();
+        const visit = (dir: string) => fs.readdirSync(dir, { withFileTypes: true }).forEach(entry => {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) return visit(full);
+            for (const match of fs.readFileSync(full, 'utf-8').matchAll(/@promptsonar\/cli@([\d.]+)/g)) pins.add(match[1]);
+        });
+        visit(pluginRoot);
+        const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8')).version;
+        const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, '.claude-plugin', 'plugin.json'), 'utf-8'));
+        expect([...pins]).toEqual([manifest.version]);
+        expect(manifest.version.localeCompare(version, undefined, { numeric: true })).toBeLessThanOrEqual(0);
+    });
 });
 
 describe('guard-skill command', () => {
@@ -192,13 +210,6 @@ describe('guard robustness (second review)', () => {
         expect(decision.permissionDecisionReason).toMatch(/could not finish checking/);
     });
 
-    it('the plugin runs exactly this CLI version', () => {
-        const root = path.resolve(__dirname, '..', '..', '..');
-        const version = JSON.parse(fs.readFileSync(path.join(root, 'packages', 'cli', 'package.json'), 'utf-8')).version;
-        const hook = fs.readFileSync(path.join(root, 'plugins', 'promptsonar', 'hooks', 'hooks.json'), 'utf-8');
-        expect(hook).toContain(`@promptsonar/cli@${version}} guard-skill`);
-        expect(hook).not.toMatch(/@promptsonar\/cli@[\^~]/);
-    });
 });
 
 describe('audit-skills follows credential data across files of a skill', () => {

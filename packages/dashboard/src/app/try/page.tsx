@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { isGithubSkillLink, resultView, shareLinkFor } from "@/lib/tryLinks";
+import { isGithubSkillLink, resultView, shareLinkFor, linkParams } from "@/lib/tryLinks";
 
 // ---------------------------------------------------------------------------
 // /try — a minimal, mobile-first execution path analyzer.
@@ -692,7 +692,6 @@ function repositoryPlaygroundPrompt(result: RepositoryScanResult): string {
 export default function TryPage() {
   const [scanMode, setScanMode] = useState<ScanMode>("prompt");
   const [prompt, setPrompt] = useState("");
-  const [repositoryUrl, setRepositoryUrl] = useState("");
   const [repositorySummary, setRepositorySummary] = useState<RepositorySummary | null>(null);
   const [repositoryFiles, setRepositoryFiles] = useState<File[]>([]);
   const [repositoryScanResult, setRepositoryScanResult] = useState<RepositoryScanResult | null>(null);
@@ -711,7 +710,7 @@ export default function TryPage() {
   // Read on the client only so hard refresh always works.
   useEffect(() => {
     try {
-      const params = new URLSearchParams(window.location.search);
+      const params = linkParams(window.location);
       const fromUrl = params.get("prompt");
       if (fromUrl) {
         setPrompt(fromUrl);
@@ -769,19 +768,15 @@ export default function TryPage() {
     }
   }
 
-  function handleRepositorySelection(files: FileList | null, source: "folder" | "zip") {
+  function handleRepositorySelection(files: FileList | null) {
     const selected = Array.from(files || []);
-    setRepositoryFiles(source === "folder" ? selected : []);
+    setRepositoryFiles(selected);
     setRepositorySummary(summarizeRepositoryFiles(selected));
     setRepositoryScanResult(null);
     setRepositoryProgress(null);
-    const selection = source === "folder" ? selectRepositoryFilesForScan(selected) : null;
+    const selection = selectRepositoryFilesForScan(selected);
     setRepositoryNotice(
-      source === "zip"
-        ? "ZIP upload is accepted for future repository scanning. Browser ZIP expansion is not implemented yet; use the CLI command below for a real scan today."
-        : selection
-          ? `Total files selected: ${selected.length}. Files skipped: ${selected.length - selection.readableCount}. AI-relevant files queued: ${selection.candidateCount}. Workflow files detected: ${summarizeRepositoryFiles(selected)?.workflowFiles || 0}. Scan mode: Browser bounded scan.`
-          : "Folder selected. Click Scan Repository to analyze browser-readable files locally."
+      `Total files selected: ${selected.length}. Files skipped: ${selected.length - selection.readableCount}. AI-relevant files queued: ${selection.candidateCount}. Workflow files detected: ${summarizeRepositoryFiles(selected)?.workflowFiles || 0}. Scan mode: Browser bounded scan.`
     );
   }
 
@@ -792,9 +787,7 @@ export default function TryPage() {
 
     if (repositoryFiles.length === 0) {
       setRepositoryNotice(
-        repositoryUrl.trim()
-          ? "GitHub URL scanning is coming soon in the web app. Clone the repository locally and run the CLI command below for real execution-path analysis."
-          : "Select a local repository folder to run a browser-readable scan, or use the CLI command below for a full repository scan."
+        "Select a repository folder first, or use the CLI command below for a full repository scan."
       );
       return;
     }
@@ -968,7 +961,7 @@ export default function TryPage() {
     // Carry the visitor's exact prompt into the unified /repository-v2 intake so
     // single-artifact and repository analysis live in one portal.
     const playgroundHref = prompt.trim()
-      ? `/repository-v2?paste=${encodeURIComponent(prompt)}&kind=prompt`
+      ? `/repository-v2#paste=${encodeURIComponent(prompt)}&kind=prompt`
       : "/repository-v2?example=prompt";
 
     const riskLabel = (path?.risk || (critical ? worst?.severity || "high" : "low")).toUpperCase();
@@ -980,7 +973,7 @@ export default function TryPage() {
         ? worst?.explanation || "PromptSonar found a high-severity issue."
         : view.partial
           ? "Some files were not checked (size or count limit). Nothing risky was found in the files that were checked; run the CLI for the rest."
-          : "No dangerous tool path found. PromptSonar did not detect a route from user-controlled input to a sensitive action.";
+          : "No dangerous tool path found. PromptSonar did not detect a route from user-controlled input to a sensitive action. This is a static check, not proof that it is safe.";
     const reasons = whyBullets(worst, critical, sinkType);
 
     return (
@@ -1110,7 +1103,7 @@ export default function TryPage() {
               Why This Happened
             </h2>
             <p className="mt-1 text-[13px] font-medium text-[#57534E]">
-              Top reasons PromptSonar flagged this prompt.
+              What this result is based on.
             </p>
             <ul className="mt-3 space-y-2 text-[13px] font-medium leading-relaxed text-[#44403C]">
               {reasons.map((reason) => (
@@ -1369,32 +1362,11 @@ export default function TryPage() {
                 <div>
                   <h2 className="text-[13px] font-black uppercase tracking-[0.18em] text-[#A8A29E]">Supported Sources</h2>
                   <p className="mt-2 text-[13px] font-medium leading-relaxed text-[#57534E]">
-                    Folder upload can handle large repositories by scanning prioritized AI-relevant files in bounded chunks. Generated, vendor, binary, lock, and oversized files are skipped to keep the browser responsive.
+                    Folder upload can handle large repositories by scanning prioritized AI-relevant files in bounded chunks. Generated, vendor, binary, lock, and oversized files are skipped to keep the browser responsive. Selected files are sent to this site to be checked and are not stored. To check a skill on GitHub, paste its link in the Scan Prompt tab.
                   </p>
                 </div>
 
-                <div className="grid gap-3 lg:grid-cols-3">
-                  <label className="block rounded-xl border border-[#E4E3DE] bg-[#FAF9F6] p-4">
-                    <span className="text-[12px] font-black text-[#1C1917]">GitHub Repository</span>
-                    <input
-                      value={repositoryUrl}
-                      onChange={(event) => setRepositoryUrl(event.target.value)}
-                      placeholder="https://github.com/org/repo"
-                      className="mt-3 w-full rounded-xl border border-[#E4E3DE] bg-white px-3 py-2 text-[12px] font-semibold outline-none focus:border-slate-400"
-                    />
-                  </label>
-
-                  <label className="flex min-h-[112px] cursor-pointer flex-col justify-center rounded-xl border border-dashed border-[#D6D3D1] bg-[#FAF9F6] px-4 py-3">
-                    <span className="text-[12px] font-black text-[#1C1917]">ZIP Upload</span>
-                    <span className="mt-1 text-[11px] font-medium leading-relaxed text-[#78716C]">Accepted now; ZIP expansion is routed to the CLI until browser decompression is connected.</span>
-                    <input
-                      type="file"
-                      accept=".zip"
-                      className="sr-only"
-                      onChange={(event) => handleRepositorySelection(event.target.files, "zip")}
-                    />
-                  </label>
-
+                <div className="grid gap-3">
                   <label className="flex min-h-[112px] cursor-pointer flex-col justify-center rounded-xl border border-dashed border-slate-900 bg-white px-4 py-3">
                     <span className="text-[12px] font-black text-[#1C1917]">Folder Upload</span>
                     <span className="mt-1 text-[11px] font-medium leading-relaxed text-[#78716C]">Select a repository folder. PromptSonar prioritizes prompts, skills, MCP, memory, tools, and workflows.</span>
@@ -1402,7 +1374,7 @@ export default function TryPage() {
                       type="file"
                       multiple
                       className="sr-only"
-                      onChange={(event) => handleRepositorySelection(event.target.files, "folder")}
+                      onChange={(event) => handleRepositorySelection(event.target.files)}
                       {...({ webkitdirectory: "true", directory: "true" } as any)}
                     />
                   </label>
@@ -1421,7 +1393,7 @@ export default function TryPage() {
               const pathRiskExplanation = repositoryRiskReasons(repositoryScanResult.primaryFinding)[0];
               const pathFilesInvolved = Math.max(1, topContributors.length);
               const trustStatus = repositoryScanResult.criticalFindings > 0 ? "High Risk" : repositoryScanResult.executionPathsFound > 0 ? "Review Required" : "Trusted";
-              const playgroundRepositoryHref = `/repository-v2?paste=${encodeURIComponent(repositoryPlaygroundPrompt(repositoryScanResult))}&kind=prompt`;
+              const playgroundRepositoryHref = `/repository-v2#paste=${encodeURIComponent(repositoryPlaygroundPrompt(repositoryScanResult))}&kind=prompt`;
               return (
               <section className="grid gap-4">
                 <div className="rounded-2xl border border-[#E4E3DE] bg-white p-5 shadow-sm">
@@ -1754,8 +1726,25 @@ export default function TryPage() {
           <span aria-hidden="true">·</span>
           <span>No data stored</span>
           <span aria-hidden="true">·</span>
-          <span>Uses real security rules</span>
+          <span>Same rules as the CLI</span>
         </div>
+
+        <section className="rounded-2xl border border-[#E4E3DE] bg-white p-5 text-left">
+          <h2 className="text-[13px] font-bold text-[#1C1917]">Check everything your agent already has installed</h2>
+          <p className="mt-1 text-[13px] leading-relaxed text-[#57534E]">Runs on your machine. Nothing is uploaded.</p>
+          <code className="mt-3 block overflow-x-auto rounded-xl bg-slate-900 px-4 py-3 text-[13px] text-white">npx @promptsonar/cli audit-skills</code>
+          <nav className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[13px] font-semibold" aria-label="More">
+            {[
+              ["Claude Code plugin", "https://github.com/meghal86/promptsonar/tree/main/plugins/promptsonar#readme"],
+              ["GitHub", "https://github.com/meghal86/promptsonar"],
+              ["VS Code", "https://marketplace.visualstudio.com/items?itemName=promptsonar-tools.promptsonar"],
+              ["How accurate is it?", "https://github.com/meghal86/promptsonar/tree/main/benchmarks/skills#readme"],
+              ["Report a wrong result", "https://github.com/meghal86/promptsonar/issues/new/choose"],
+            ].map(([label, href]) => (
+              <a key={href} href={href} className="text-slate-700 underline decoration-slate-300 underline-offset-4 hover:text-slate-950">{label}</a>
+            ))}
+          </nav>
+        </section>
       </div>
     </main>
   );

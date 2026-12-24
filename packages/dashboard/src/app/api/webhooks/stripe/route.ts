@@ -10,19 +10,16 @@ const stripe = new Stripe(stripeSecretKey, {
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
 export async function POST(request: Request) {
-  const body = await request.text();
   const signature = request.headers.get('stripe-signature');
+  // Unsigned events are never processed: they could change anyone's plan.
+  if (!webhookSecret) return NextResponse.json({ error: 'Billing is not configured.' }, { status: 503 });
+  if (!signature) return NextResponse.json({ error: 'Missing Stripe signature.' }, { status: 400 });
+  const body = await request.text();
 
   let event: Stripe.Event;
 
   try {
-    if (webhookSecret && signature) {
-      event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
-    } else {
-      // Graceful fallback for local development testing
-      console.warn('[Stripe Webhook] No webhook secret or signature provided. Parsing body directly.');
-      event = JSON.parse(body) as Stripe.Event;
-    }
+    event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
   } catch (err: any) {
     console.error(`[Stripe Webhook] Error constructing event: ${err.message}`);
     return NextResponse.json({ error: `Webhook Error: ${err.message}` }, { status: 400 });

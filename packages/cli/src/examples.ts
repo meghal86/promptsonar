@@ -107,7 +107,7 @@ function readTextIfPresent(filePath: string): string {
 export function listExamples(examplesRoot?: string): ExampleCaseManifest[] {
     const root = resolveExamplesRoot(examplesRoot);
     if (!fs.existsSync(root)) {
-        throw new Error(`Example library not found at ${root}`);
+        throw new Error(`Example library not found at ${root}. It ships with the source repository, not the npm package: https://github.com/meghal86/promptsonar/tree/main/examples/cases`);
     }
 
     return fs.readdirSync(root, { withFileTypes: true })

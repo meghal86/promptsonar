@@ -15,9 +15,6 @@ inputs:
   diff-only:
     description: 'Scan changed files only'
     default: 'true'
-  api-key:
-    required: false
-    description: 'PromptSonar API key (optional)'
 
 outputs:
   score:
@@ -66,5 +63,5 @@ outputs:
     description: 'JSON array of canonical RepositoryExecutionReport issue IDs'
 
 runs:
-  using: 'node20'
+  using: 'node24'
   main: 'dist/action.js'
