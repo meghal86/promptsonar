@@ -57,4 +57,3 @@ After publish, update:
 
 - `ADOPTION.md` Release Milestones table.
 - `/evidence/` screenshots for npm and VS Code Marketplace `1.1.0`.
-- `docs/task.md` publish checklist.
