@@ -66,6 +66,14 @@ into the [web playground](https://promptsonar.vercel.app) (or pick its
 
 <p align="center"><img src="docs/assets/try-malicious-skill.png" alt="The web playground rating a pasted malicious skill HIGH RISK: untrusted content reaches shell execution and network access" width="640"></p>
 
+## Why check at all?
+
+We looked inside 1,010 published skills. **61% contain shell commands or ship
+code**, and the typical one takes nine minutes to read before you get to the code
+([what's inside, with the method](benchmarks/skills/what-skills-contain.md)).
+Most are perfectly fine. The problem is that you can't tell which without reading
+them.
+
 ## Measured on real malware
 
 PromptSonar 1.6.0 development builds were scored against real malicious agent
