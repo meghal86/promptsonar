@@ -12,6 +12,7 @@ import { spawn } from 'child_process';
 import { runPromptTests } from './tester';
 import { auditSkill, defaultSkillRoots, discoverSkillDirs, formatSkillAudit, type SkillAuditResult } from './skillAudit';
 import { runSkillGuard } from './skillGuard';
+import { formatXrayCard, formatXraySafety, runXray } from './xray';
 import { benchmarkToMarkdown, benchmarkToTerminal, runBenchmark } from './benchmark';
 import { exampleToMarkdown, exampleToTerminal, examplesListToTerminal, listExamples, loadExample } from './examples';
 
@@ -551,6 +552,28 @@ program
     .name('promptsonar')
     .description('Static security scanner for AI agent skills, MCP configs, agent instructions and prompts. Local, no LLM calls.')
     .version(VERSION);
+
+program
+    .command('xray', { isDefault: true })
+    .description('See what the skills your AI agent has installed add up to, and get a card to share')
+    .argument('[path]', 'A skill folder, or a folder of skills (default: everything installed on this machine)')
+    .option('--json', 'Output the numbers as JSON')
+    .action(async (targetPath: string | undefined, options: CliOptions) => {
+        try {
+            if (targetPath && !fs.existsSync(path.resolve(targetPath))) throw new Error(`"${targetPath}" is not a command or a folder. See: promptsonar --help`);
+            const tty = process.stderr.isTTY && !options.json;
+            const result = await runXray({
+                path: targetPath,
+                onCard: options.json ? undefined : card => console.log(formatXrayCard(card)),
+                onProgress: tty ? (done, total) => process.stderr.write(`\r  Checking them for anything dangerous… ${done}/${total}`) : undefined,
+            });
+            if (tty) process.stderr.write('\r\x1b[K');
+            console.log(options.json ? JSON.stringify(result, null, 2) : formatXraySafety(result));
+        } catch (err: any) {
+            console.error(chalk.red(`[PromptSonar] X-ray error: ${err.message}`));
+            process.exit(1);
+        }
+    });
 
 program
     .command('scan')

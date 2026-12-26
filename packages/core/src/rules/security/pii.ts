@@ -22,7 +22,12 @@ const TEST_CARD_NUMBERS = new Set([
 ]);
 
 /** A digit run that could be a real payment card number. */
+// How card numbers are written: unbroken, 4-4-4-4(-3), or 4-6-5 (Amex), with one
+// kind of separator. Other groupings are tables of numbers.
+const CARD_GROUPING = /^\d{13,19}$|^\d{4}([ -])\d{4}\1\d{4}\1\d{1,4}(?:\1\d{3})?$|^\d{4}([ -])\d{6}\2\d{4,5}$/;
+
 function isPlausibleCardNumber(value: string): boolean {
+    if (!CARD_GROUPING.test(value)) return false;
     const digits = value.replace(/\D/g, '');
     // Card numbers are issued with a 2-6 first digit (Mastercard, Visa, Amex,
     // Discover, JCB, UnionPay, Diners).

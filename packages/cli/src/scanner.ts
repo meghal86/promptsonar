@@ -712,6 +712,23 @@ function getLanguageForExt(ext: string): string {
 }
 
 
+/** The language of a script without a file extension, from its #! line. */
+export function shebangExtension(head: string): '.sh' | '.py' | '.js' | undefined {
+    const line = /^#!([^\n]*)/.exec(head)?.[1];
+    if (!line) return undefined;
+    if (/\b(?:python[\d.]*|uv\s+run)\b/.test(line)) return '.py';
+    if (/\b(?:node|deno|bun)\b/.test(line)) return '.js';
+    return /\b(?:ba|z|da|k)?sh\b/.test(line) ? '.sh' : undefined;
+}
+
+function readHead(filePath: string, bytes = 128): string {
+    try {
+        const fd = fs.openSync(filePath, 'r');
+        const buffer = Buffer.alloc(bytes);
+        try { return buffer.subarray(0, fs.readSync(fd, buffer, 0, bytes, 0)).toString('utf-8'); } finally { fs.closeSync(fd); }
+    } catch { return ''; }
+}
+
 async function collectCandidateFiles(resolvedPath: string, ignore: string[]): Promise<string[]> {
     const patterns = SUPPORTED_EXTENSIONS.map(ext => `**/*${ext}`);
     // dot: true so AI configs in dot directories (.cursor/mcp.json,
@@ -1043,6 +1060,11 @@ export async function scanFiles(targetPath: string, options: {
 
     if (fs.statSync(resolvedPath).isDirectory()) {
         files = await collectCandidateFiles(resolvedPath, ignorePatterns);
+        if (options.untrusted) {
+            // Scripts without an extension (bin/setup with a #! line) run like any other.
+            const bare = await fg(['**/*'], { cwd: resolvedPath, absolute: true, dot: true, ignore: ignorePatterns });
+            files.push(...bare.filter(file => !path.extname(file) && shebangExtension(readHead(file))));
+        }
         files = files.filter(file => !isIgnoredByWorkspaceIgnore(file, workspaceIgnoreMatchers));
         if (files.length > maxFiles) {
             noteSkipped('max_files_exceeded', files.length - maxFiles);
@@ -1073,7 +1095,8 @@ export async function scanFiles(targetPath: string, options: {
         } else {
             content = fs.readFileSync(filePath, 'utf-8');
         }
-        const ext = path.extname(filePath).toLowerCase();
+        const shebang = path.extname(filePath) ? undefined : shebangExtension(content);
+        const ext = shebang || path.extname(filePath).toLowerCase();
         const language = getLanguageForExt(ext);
         const inlineSuppressions = options.untrusted ? new Map<number, Set<string>>() : extractInlineSuppressions(content);
         if (CROSS_FILE_EXTENSIONS.has(ext)) crossFileCandidates.push({ path: filePath, content });
@@ -1091,7 +1114,7 @@ export async function scanFiles(targetPath: string, options: {
                 }
             }
 
-            const prompts = SCRIPT_ONLY_EXTENSIONS.has(ext) ? [] : await parseFile({ filePath, content, language });
+            const prompts = shebang || SCRIPT_ONLY_EXTENSIONS.has(ext) ? [] : await parseFile({ filePath, content, language });
             const fileFindings: ScanFinding[] = [];
 
             for (const prompt of prompts) {
@@ -1214,7 +1237,7 @@ export async function scanFiles(targetPath: string, options: {
 
             // Script behaviour: credential exfiltration, download-and-execute.
             const contentLines = content.split(/\r?\n/);
-            for (const threat of scanCodeForThreats(filePath, content)) {
+            for (const threat of scanCodeForThreats(shebang ? `${filePath}${shebang}` : filePath, content)) {
                 const configSuppression = isFindingSuppressed(threat.ruleId, filePath, activeSuppressions);
                 const inlineSuppressed = isInlineSuppressed(threat.ruleId, threat.line, inlineSuppressions);
                 const severity = displayedSeverityForArtifact(threat.severity, 'security', artifactKind, executionIntent);

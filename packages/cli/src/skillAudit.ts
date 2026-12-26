@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { UNREADABLE_CODE_EXTENSIONS } from '@promptsonar/core';
-import { scanFiles, SUPPORTED_EXTENSIONS, type ScanResult, type ScanSummary } from './scanner';
+import { scanFiles, shebangExtension, SUPPORTED_EXTENSIONS, type ScanResult, type ScanSummary } from './scanner';
 
 /**
  * Where agent harnesses load skills from. Each skill is a directory holding a
@@ -18,7 +18,11 @@ export function defaultSkillRoots(home = os.homedir(), cwd = process.cwd()): str
         path.join(home, '.config', 'opencode', 'skills'),
         path.join(home, '.hermes', 'skills'),
         path.join(home, '.gemini', 'config', 'skills'),
+        path.join(home, '.gemini', 'skills'),
         path.join(home, '.cursor', 'skills'),
+        path.join(home, '.copilot', 'skills'),
+        path.join(home, '.openclaw', 'skills'),
+        path.join(home, '.openclaw', 'workspace', 'skills'),
         path.join(cwd, '.claude', 'skills'),
         path.join(cwd, '.agents', 'skills'),
     ];
@@ -132,9 +136,11 @@ export function unreadableFiles(skillDir: string): string[] {
             if (UNREADABLE_CODE_EXTENSIONS.has(ext)) { found.push(relative); continue; }
             try {
                 const handle = fs.openSync(full, 'r');
-                const head = Buffer.alloc(4);
-                try { fs.readSync(handle, head, 0, 4, 0); } finally { fs.closeSync(handle); }
-                const magic = head.toString('hex');
+                const buffer = Buffer.alloc(128);
+                let head: Buffer;
+                try { head = buffer.subarray(0, fs.readSync(handle, buffer, 0, 128, 0)); } finally { fs.closeSync(handle); }
+                if (!ext && shebangExtension(head.toString('utf-8'))) continue;
+                const magic = head.subarray(0, 4).toString('hex');
                 if (RUNNABLE_MAGIC.some(pattern => pattern.test(magic)) && !(ZIP_DOCUMENT.has(ext) && magic === '504b0304')) found.push(relative);
             } catch { found.push(relative); }
         }
@@ -142,6 +148,17 @@ export function unreadableFiles(skillDir: string): string[] {
     visit(skillDir, 0);
     return found.sort();
 }
+
+/**
+ * Rules that describe what a skill can do, or a leak that hurts its author,
+ * rather than harm to whoever installs it. They stay in the findings but do not
+ * decide the verdict: on 100 real malicious skills no detection depended on
+ * them, while they caused about half the flags on 1,010 normal ones.
+ */
+const INFORMATIONAL_RULES = new Set([
+    'sec_privileged_sink_access', 'sec_workflow_escalation', 'sec_mcp_tool_poisoning', 'sec_unbounded_access',
+    'sec_rag_injection', 'sec_owasp_llm02_pii', 'ethics_manipulation',
+]);
 
 /** One skill's verdict: CRITICAL blocks, HIGH needs review, anything less is OK. */
 export function summarizeSkill(skillDir: string, results: ScanResult[], summary?: ScanSummary, unreadable: string[] = []): SkillAuditResult {
@@ -159,7 +176,8 @@ export function summarizeSkill(skillDir: string, results: ScanResult[], summary?
         })))
         .filter((finding, index, all) => all.findIndex(other => other.rule_id === finding.rule_id && other.file === finding.file && other.line === finding.line) === index)
         .sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0));
-    const worstSeverity = findings[0]?.severity || 'none';
+    const decisive = findings.filter(finding => !INFORMATIONAL_RULES.has(finding.rule_id));
+    const worstSeverity = decisive[0]?.severity || (findings.length ? 'medium' : 'none');
     const skippedFiles = summary?.files_skipped || 0;
     // Files that were not read cannot be vouched for: at least REVIEW.
     const verdict: SkillVerdict = worstSeverity === 'critical' ? 'block' : worstSeverity === 'high' || skippedFiles > 0 || unreadable.length > 0 ? 'review' : 'ok';
@@ -189,7 +207,7 @@ export function formatSkillAudit(results: SkillAuditResult[], color: (verdict: S
         if (result.verdict === 'ok') continue;
         if (result.skippedFiles) lines.push(`          ${result.skippedFiles} file(s) were not scanned (too large or too many); review them by hand.`);
         if (result.unreadable) lines.push(`          Cannot read ${listFiles(result.unreadable)}: compiled, archived or in another language. Review by hand.`);
-        for (const finding of result.findings.filter(f => RANK[f.severity] >= 3).slice(0, 3)) {
+        for (const finding of result.findings.filter(f => RANK[f.severity] >= 3 && !INFORMATIONAL_RULES.has(f.rule_id)).slice(0, 3)) {
             lines.push(`          ${finding.severity.toUpperCase()} ${finding.rule_id}  ${finding.file}:${finding.line}  ${finding.message}`);
         }
     }
@@ -277,7 +295,7 @@ export function guardDecision(results: SkillAuditResult[], mode: GuardMode): Gua
         result.worstSeverity === 'unknown'
             ? `PromptSonar could not finish checking skill "${result.skill}" (${result.path}):`
             : `PromptSonar found critical issues in skill "${result.skill}" (${result.path}):`,
-        ...result.findings.filter(f => f.severity === 'critical').slice(0, 3).map(f => `- ${f.rule_id} ${f.file}:${f.line}: ${f.message}`),
+        ...result.findings.filter(f => f.severity === 'critical' && !INFORMATIONAL_RULES.has(f.rule_id)).slice(0, 3).map(f => `- ${f.rule_id} ${f.file}:${f.line}: ${f.message}`),
     ]);
     lines.push(mode === 'deny'
         ? 'The skill was not loaded. Review it with `promptsonar scan <skill folder>`.'

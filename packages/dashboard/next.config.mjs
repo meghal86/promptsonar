@@ -28,6 +28,7 @@ const nextConfig = {
     '/api/repository/fix': SCAN_ASSET_INCLUDES,
     '/api/playground': SCAN_ASSET_INCLUDES,
     '/api/skill-url': SCAN_ASSET_INCLUDES,
+    '/x/[code]/opengraph-image': ['./assets/*.otf'],
   },
   // The repository scanner uses tree-sitter wasm parsers and filesystem glob
   // walking; these must load from node_modules at runtime, not be bundled.

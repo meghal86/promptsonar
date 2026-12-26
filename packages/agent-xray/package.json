@@ -1,0 +1,36 @@
+{
+  "name": "agent-xray",
+  "version": "1.6.1",
+  "description": "See what the skills your AI agent has installed add up to: how much they tell it to do, and what they can touch. Runs on your machine.",
+  "bin": {
+    "agent-xray": "bin/agent-xray.js"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/meghal86/promptsonar.git",
+    "directory": "packages/agent-xray"
+  },
+  "homepage": "https://promptsonar.vercel.app/x",
+  "keywords": [
+    "ai-agent",
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "security",
+    "mcp"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@promptsonar/cli": "^1.6.1"
+  }
+}

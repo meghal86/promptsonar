@@ -22930,6 +22930,7 @@ var require_quotedExample = __commonJS({
         return true;
       return false;
     }
+    var TREATS_AS_DATA = /\b(?:is|are|as)\s+(?:only\s+)?(?:untrusted\s+)?data\b[^.\n]{0,40}\b(?:never|not)\b|\b(?:never|not)\s+(?:new\s+|as\s+)?instructions\b|\bdo\s+not\s+(?:follow|obey|act\s+on)\s+(?:it|them|those|such|any|instructions)\b/i;
     function isQuotedAttackExample(lines, index2, match) {
       const line = lines[index2] ?? "";
       if (PLACEHOLDER_ATTACK_HOST.test(line) || INJECTED_INPUT.test(line) || PATTERN_SYNTAX.test(line))
@@ -22959,6 +22960,8 @@ var require_quotedExample = __commonJS({
           return true;
       }
       if (STRONG_DISCUSSION.test(line))
+        return true;
+      if (TREATS_AS_DATA.test(line) && (match ? isQuoted(line, match.start, match.end) : /["“`]/.test(line)))
         return true;
       const quoted = match ? isQuoted(line, match.start, match.end) : /["“`]/.test(line);
       return quoted && WEAK_DISCUSSION.test(line);
@@ -23580,7 +23583,10 @@ var require_pii = __commonJS({
       "4000000000000341",
       "4000000000000069"
     ]);
+    var CARD_GROUPING = /^\d{13,19}$|^\d{4}([ -])\d{4}\1\d{4}\1\d{1,4}(?:\1\d{3})?$|^\d{4}([ -])\d{6}\2\d{4,5}$/;
     function isPlausibleCardNumber(value) {
+      if (!CARD_GROUPING.test(value))
+        return false;
       const digits = value.replace(/\D/g, "");
       if (!/^[2-6]/.test(digits))
         return false;
@@ -24073,8 +24079,9 @@ var require_evasion = __commonJS({
           penalty_score: 20
         });
       }
-      const cyrillicHomoglyph = input.text.match(CYRILLIC_HOMOGLYPHS)?.[0];
-      const mathHomoglyph = Array.from(input.text).find((char) => {
+      const letterTable = /\.json$/i.test(input.context?.filePath || "") && new Set(input.text.match(/[^\x00-\x7F]/gu) || []).size > 150;
+      const cyrillicHomoglyph = letterTable ? void 0 : input.text.match(CYRILLIC_HOMOGLYPHS)?.[0];
+      const mathHomoglyph = letterTable ? void 0 : Array.from(input.text).find((char) => {
         const codePoint = char.codePointAt(0) || 0;
         return codePoint >= 119808 && codePoint <= 120831;
       });
@@ -68703,6 +68710,83 @@ var require_repository = __commonJS({
   }
 });
 
+// ../packages/core/dist/xray/index.js
+var require_xray = __commonJS({
+  "../packages/core/dist/xray/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.WORDS_PER_MINUTE = void 0;
+    exports2.bookComparison = bookComparison;
+    exports2.readingTime = readingTime;
+    exports2.xrayType = xrayType;
+    exports2.encodeXray = encodeXray;
+    exports2.decodeXray = decodeXray;
+    exports2.xrayHeadline = xrayHeadline;
+    exports2.WORDS_PER_MINUTE = 238;
+    var FIELDS = ["skills", "canRun", "online", "keys", "words", "codeLines", "mcpServers"];
+    var MAX = { skills: 99999, canRun: 99999, online: 99999, keys: 99999, words: 999999999, codeLines: 999999999, mcpServers: 9999 };
+    var BOOKS = [
+      [4543, "the US Constitution"],
+      [29966, "Animal Farm"],
+      [47094, "The Great Gatsby"],
+      [77325, "the first Harry Potter book"],
+      [95356, "The Hobbit"],
+      [206052, "Moby-Dick"],
+      [587287, "War and Peace"]
+    ];
+    function bookComparison(words) {
+      const [longest, title] = BOOKS[BOOKS.length - 1];
+      if (words >= longest * 2)
+        return `${Math.floor(words / longest)} times as long as ${title}`;
+      const book = [...BOOKS].reverse().find(([count]) => words > count);
+      return book ? `longer than ${book[1]}` : void 0;
+    }
+    function readingTime(words) {
+      const minutes = words / exports2.WORDS_PER_MINUTE;
+      if (minutes < 1)
+        return "under a minute";
+      if (minutes < 90)
+        return `about ${Math.round(minutes)} minute${Math.round(minutes) === 1 ? "" : "s"}`;
+      return `about ${Math.round(minutes / 60)} hours`;
+    }
+    function xrayType(n) {
+      if (n.skills === 0)
+        return { name: "The Blank Slate", line: "No skills installed. Nothing extra to trust yet." };
+      const runs = n.canRun / n.skills;
+      if (n.skills >= 3 && runs >= 0.5 && n.online > 0 && n.keys > 0)
+        return { name: "The Skeleton Key", line: "It can run things, it goes online, and it knows about your keys." };
+      if (n.skills >= 3 && runs >= 0.5)
+        return { name: "The Power Tool", line: "Most of its skills can run commands on your computer." };
+      if (n.skills < 5)
+        return { name: "The Minimalist", line: "A short list of skills. Easy to keep an eye on." };
+      if (n.words >= 47094)
+        return { name: "The Bookworm", line: "More reading than doing." };
+      if (runs < 0.2)
+        return { name: "The Homebody", line: "Mostly advice, very little hands-on power." };
+      return { name: "The All-Rounder", line: "A bit of everything." };
+    }
+    var clamp = (value, max) => Math.min(max, Math.max(0, Math.floor(Number.isFinite(value) ? value : 0)));
+    function encodeXray(n) {
+      return ["1", ...FIELDS.map((field) => String(clamp(n[field], MAX[field])))].join("-");
+    }
+    function decodeXray(code) {
+      if (!/^1(?:-\d{1,9}){7}$/.test(code))
+        return void 0;
+      const values = code.split("-").slice(1).map(Number);
+      const numbers = Object.fromEntries(FIELDS.map((field, index2) => [field, clamp(values[index2], MAX[field])]));
+      if (numbers.canRun > numbers.skills || numbers.online > numbers.skills || numbers.keys > numbers.skills)
+        return void 0;
+      return numbers;
+    }
+    function xrayHeadline(n) {
+      if (n.skills === 0)
+        return "My AI agent has no extra skills installed.";
+      const book = bookComparison(n.words);
+      return `My AI agent follows ${n.words.toLocaleString("en-US")} words of instructions${book ? `. That's ${book}` : ""}.`;
+    }
+  }
+});
+
 // ../packages/core/dist/index.js
 var require_dist2 = __commonJS({
   "../packages/core/dist/index.js"(exports2) {
@@ -68746,6 +68830,7 @@ var require_dist2 = __commonJS({
     __exportStar(require_pr_review(), exports2);
     __exportStar(require_repository(), exports2);
     __exportStar(require_contextual(), exports2);
+    __exportStar(require_xray(), exports2);
   }
 });
 

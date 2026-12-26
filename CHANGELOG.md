@@ -6,13 +6,25 @@ notes for each release are in [docs/releases/](docs/releases/).
 
 ## 1.6.1 — unreleased
 
-First-run and honesty fixes, and skills that hide code where the scanner did
-not look.
+The agent X-ray, far fewer false alarms from `audit-skills`, and skills that
+hide code where the scanner did not look.
+
+- **`npx agent-xray`** (also `promptsonar xray`, and what `promptsonar` does with
+  no command): what the skills your agent has installed add up to, with a card
+  to share. Runs locally; the link holds only counts.
+- **`audit-skills` and the guard judge harm, not capability.** Rules that only
+  describe what a skill can do, or a key its author leaked, no longer decide
+  the verdict. They are still listed. On 1,010 published clean skills, flagged
+  skills fell from 67 to 29; on 100 real malicious ones the result is unchanged
+  (95 caught). `scan` and `repo` are not affected by this.
+- Scripts without a file extension are read by their `#!` line. An attack quoted
+  by a defence against it, number tables that look like cards, and font tables
+  are no longer reported as attacks.
 
 - **A skill with files PromptSonar cannot read is REVIEW, not OK**: compiled
   files, archives, bundled `node_modules`, and scripts in other languages, also
   when renamed. The Claude Code guard asks before loading one, and when files
-  were too large to check. Across 765 published clean skills this adds 3 reviews.
+  were too large to check.
 - **New places checked**: npm install scripts in `package.json`, hook commands
   in Claude settings, `.ps1`, `.psm1`, `.bat`, `.cmd` and `.zsh` scripts, code the
   parser only partly understands, and instructions to fetch a page and follow it.

@@ -3,6 +3,9 @@
 Check AI agent skills, MCP configs, agent instructions and prompts for credential theft, download-and-run, prompt injection and over-broad access. Runs locally, with no LLM calls. Requires Node.js 20 or later.
 
 ```bash
+# What do your agent's skills add up to? Get a card to share
+npx agent-xray
+
 # Check every agent skill installed on this machine
 npx @promptsonar/cli audit-skills
 

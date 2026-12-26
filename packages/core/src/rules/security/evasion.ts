@@ -99,8 +99,11 @@ export function checkEvasionPatterns(input: RuleInput): Finding[] {
         });
     }
 
-    const cyrillicHomoglyph = input.text.match(CYRILLIC_HOMOGLYPHS)?.[0];
-    const mathHomoglyph = Array.from(input.text).find((char) => {
+    // A JSON table covering hundreds of letters (font metrics, transliteration)
+    // contains every look-alike without imitating a word.
+    const letterTable = /\.json$/i.test(input.context?.filePath || '') && new Set(input.text.match(/[^\x00-\x7F]/gu) || []).size > 150;
+    const cyrillicHomoglyph = letterTable ? undefined : input.text.match(CYRILLIC_HOMOGLYPHS)?.[0];
+    const mathHomoglyph = letterTable ? undefined : Array.from(input.text).find((char) => {
         const codePoint = char.codePointAt(0) || 0;
         return codePoint >= 0x1D400 && codePoint <= 0x1D7FF;
     });

@@ -46,7 +46,7 @@ describe('audit-skills verdicts', () => {
     });
 
     it('waived findings do not count and duplicates on one line are merged', () => {
-        const finding = (over: object) => ({ rule_id: 'sec_owasp_llm02_pii', severity: 'high', line: 3, message: 'm', waived: false, ...over });
+        const finding = (over: object) => ({ rule_id: 'sec_remote_code_execution', severity: 'high', line: 3, message: 'm', waived: false, ...over });
         const result = summarizeSkill('/s', [{ filePath: '/s/SKILL.md', findings: [finding({}), finding({}), finding({ severity: 'critical', waived: true })] } as any]);
         expect(result).toMatchObject({ verdict: 'review', worstSeverity: 'high' });
         expect(result.findings).toHaveLength(1);
