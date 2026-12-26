@@ -4,7 +4,7 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
-## 1.6.1 — unreleased
+## 1.6.1 — 2026-12-26
 
 The agent X-ray, far fewer false alarms from `audit-skills`, and skills that
 hide code where the scanner did not look.
