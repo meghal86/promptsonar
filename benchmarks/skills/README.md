@@ -153,6 +153,9 @@ seen in the test half was fixed (`sh -c "$(curl …)"`), so the whole set is now
 development data: 95/100 caught, 6 (`scan`) and 2 (`repo`) of 100 benign
 flagged.
 
+(Now 94: version 1.6.3 stopped treating Cyrillic text as a disguise. One sample had
+been flagged only for being written in Ukrainian, which was never a real detection.)
+
 Still missed: a crypto-trading skill that bills a third-party service and asks
 for a wallet `PRIVATE_KEY`, a skill pointing to a look-alike domain
 (`openclawcli.forum`), and skills whose instructions show nothing harmful in the
@@ -179,7 +182,7 @@ once-scored test half reads:
 So on families it had not seen, PromptSonar's recall is level with
 SkillSpector's and slightly above Cisco's; its difference is the false-alarm
 rate on the benign half (1–3 of 49 against SkillSpector's 18 and Cisco's 7).
-On the whole set (development data), the current build catches 95/100 skills
+On the whole set (development data), the current build catches 94/100 skills
 and 44/48 families (Cisco 28/48, SkillSpector 34/48).
 
 ### Evasion: the same real malware, rewritten to avoid scanners

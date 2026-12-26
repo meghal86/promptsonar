@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.3
+
+Fewer false alarms: advice to distrust injected text, `.gitignore` rules, and text
+written in Russian or Ukrainian are no longer reported.
+
 ## 1.6.2
 
 Same as 1.6.1.

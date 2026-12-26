@@ -24,34 +24,92 @@ export interface XrayResult {
     runsWithoutAsking: boolean;
 }
 
-/** Plugins Claude Code lists as available live under marketplaces/; only installed ones count. */
-function installedOnly(dir: string): boolean {
-    return !dir.split(path.sep).join('/').includes('/plugins/marketplaces/');
+/**
+ * Which plugin folders count. Claude Code keeps every plugin on offer under
+ * marketplaces/, and old versions of installed ones under cache/; its
+ * installed_plugins.json says which copy is in use.
+ */
+export function installedOnly(home: string): (dir: string) => boolean {
+    const active: string[] = [];
+    try {
+        const file = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), 'utf-8'));
+        for (const entry of Object.values(file.plugins || {}).flat() as Array<{ installPath?: unknown }>) {
+            if (typeof entry?.installPath !== 'string') continue;
+            try { active.push(fs.realpathSync(entry.installPath)); } catch { /* removed since */ }
+        }
+    } catch { /* no such file: count what is in the cache */ }
+    return dir => {
+        const unix = dir.split(path.sep).join('/');
+        if (active.some(root => dir === root || dir.startsWith(root + path.sep))) return true;
+        return !unix.includes('/plugins/marketplaces/') && !(active.length > 0 && unix.includes('/plugins/cache/'));
+    };
+}
+
+const DOC_LINK = /[\w@.~${}<>*/-]*\.(?:mdx?|txt)\b/gi;
+const NOT_INSTRUCTIONS = /^(?:changelog|license|licence|contributing|code_of_conduct|security|authors|notice)\b/i;
+
+/**
+ * The text files a skill sends the agent to: SKILL.md, what it names, and what
+ * those name in their own folder (a reference that continues in the next). A skill folder can be a whole project (docs, tests, changelog);
+ * none of that is instructions unless the skill points at it. Counts low rather
+ * than high: "see the docs folder" adds nothing.
+ */
+function instructionFiles(dir: string, prose: Map<string, string>): string[] {
+    const reached = new Set<string>(['SKILL.md']);
+    for (const file of reached) {
+        const here = path.posix.dirname(file);
+        for (const [mention] of (prose.get(file) || '').matchAll(DOC_LINK)) {
+            const near = (rel: string) => file === 'SKILL.md' || (here !== '.' && path.posix.dirname(rel) === here);
+            const add = (rel: string) => { if (near(rel) && prose.has(rel) && !NOT_INSTRUCTIONS.test(path.posix.basename(rel))) reached.add(rel); };
+            // references/*.md, references/<topic>.md: every file in that folder.
+            if (/[*<{]/.test(path.posix.basename(mention))) {
+                const folder = path.posix.normalize(path.posix.dirname(mention));
+                if (folder !== '.') for (const rel of prose.keys()) if ([folder, path.posix.join(here, folder)].includes(path.posix.dirname(rel))) add(rel);
+                continue;
+            }
+            add(path.posix.normalize(mention));
+            add(path.posix.join(here, mention));
+            // ~/.claude/skills/<this skill>/references/a.md or ${CLAUDE_SKILL_DIR}/a.md
+            const own = mention.split('/').findIndex(part => part === path.basename(dir) || /^\$/.test(part));
+            if (own >= 0) add(mention.split('/').slice(own + 1).join('/'));
+        }
+    }
+    return [...reached].filter(rel => prose.has(rel));
 }
 
 function readSkill(dir: string): { words: number; codeLines: number; canRun: boolean; online: boolean; keys: boolean } {
     const out = { words: 0, codeLines: 0, canRun: false, online: false, keys: false };
+    const prose = new Map<string, string>();
     let files = 0;
+    const note = (text: string) => {
+        out.online = out.online || ONLINE.test(text);
+        out.keys = out.keys || KEYS.test(text);
+    };
     const visit = (folder: string, depth: number) => {
         let entries: fs.Dirent[];
         try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { return; }
+        // A folder with its own SKILL.md is another skill.
+        if (depth > 0 && entries.some(entry => entry.name === 'SKILL.md')) return;
         for (const entry of entries) {
             const full = path.join(folder, entry.name);
             if (entry.isDirectory()) { if (depth < 8 && !SKIP_DIRS.has(entry.name)) visit(full, depth + 1); continue; }
             const code = CODE.test(entry.name);
-            if (!entry.isFile() || !(code || PROSE.test(entry.name)) || ++files > 2000) continue;
+            if (!entry.isFile() || !(code || PROSE.test(entry.name)) || ++files > 5000) continue;
             let text: string;
             try { if (fs.statSync(full).size > 2_000_000) continue; text = fs.readFileSync(full, 'utf-8'); } catch { continue; }
-            if (code) { out.codeLines += text.split('\n').filter(line => line.trim()).length; out.canRun = true; }
-            else {
-                out.words += text.split(/\s+/).filter(Boolean).length;
-                out.canRun = out.canRun || SHELL_BLOCK.test(text) || (entry.name === 'SKILL.md' && SHELL_TOOL.test(text));
-            }
-            out.online = out.online || ONLINE.test(text);
-            out.keys = out.keys || KEYS.test(text);
+            if (!code) { prose.set(path.relative(dir, full).split(path.sep).join('/'), text); continue; }
+            out.codeLines += text.split('\n').filter(line => line.trim()).length;
+            out.canRun = true;
+            note(text);
         }
     };
     visit(dir, 0);
+    for (const rel of instructionFiles(dir, prose)) {
+        const text = prose.get(rel) || '';
+        out.words += text.split(/\s+/).filter(Boolean).length;
+        out.canRun = out.canRun || SHELL_BLOCK.test(text) || (rel === 'SKILL.md' && SHELL_TOOL.test(text));
+        note(text);
+    }
     return out;
 }
 
@@ -71,8 +129,9 @@ export async function runXray(options: { home?: string; cwd?: string; path?: str
     const cwd = options.cwd || process.cwd();
     const roots = options.path ? [path.resolve(options.path)] : defaultSkillRoots(home, cwd);
     const seen = new Set<string>();
+    const installed = installedOnly(home);
     const dirs = discoverSkillDirs(roots).filter(dir => {
-        if (!options.path && !installedOnly(dir)) return false;
+        if (!options.path && !installed(dir)) return false;
         // The same skill can sit in several places (plugin cache versions, two agents).
         try {
             const key = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'SKILL.md'))).digest('hex');
@@ -124,7 +183,7 @@ export function formatXrayCard(result: XrayResult): string {
         return lines.join('\n');
     }
     const book = bookComparison(n.words);
-    lines.push(`  It follows ${chalk.bold(`${count(n.words)} words`)} of instructions${book ? `. That's ${chalk.bold(book)}.` : '.'}`);
+    lines.push(`  It has ${chalk.bold(`${count(n.words)} words`)} of instructions installed${book ? `. That's ${chalk.bold(book)}.` : '.'}`);
     lines.push(`  Reading all of it would take you ${readingTime(n.words)}.`, '');
     const row = (value: number, text: string) => lines.push(`  ${chalk.bold(count(value).padStart(9))}  ${text}`);
     row(n.skills, `skill${n.skills === 1 ? '' : 's'} installed`);

@@ -60,6 +60,27 @@ function hiddenTagText(text: string): string {
 
 const CYRILLIC_HOMOGLYPHS = /[АВЕЅІЈКМНОРСТУХаесорухіјкпѕ]/u;
 
+const CYRILLIC_LETTER = /\p{Script=Cyrillic}/u;
+
+/**
+ * A Cyrillic letter standing in for a Latin one, or undefined. A disguise mixes
+ * alphabets inside a word ("ignоre"), or uses look-alikes in a text that has no
+ * other Cyrillic. Text actually written in Russian or Ukrainian is neither.
+ */
+function disguisedCyrillic(text: string): string | undefined {
+    if (!CYRILLIC_HOMOGLYPHS.test(text)) return undefined;
+    const isLookAlike = (char: string) => CYRILLIC_HOMOGLYPHS.test(char);
+    const genuine = Array.from(text).some(char => CYRILLIC_LETTER.test(char) && !isLookAlike(char));
+    if (!genuine) return text.match(CYRILLIC_HOMOGLYPHS)?.[0];
+    for (const [word] of text.matchAll(/[\p{L}\p{M}]+/gu)) {
+        if (!/[a-z]/i.test(word)) continue;
+        const cyrillic = Array.from(word).filter(char => CYRILLIC_LETTER.test(char));
+        // Product names with a Russian ending ("IDшник") use letters nobody could mistake.
+        if (cyrillic.length && cyrillic.every(isLookAlike)) return cyrillic[0];
+    }
+    return undefined;
+}
+
 function hasMathHomoglyph(text: string): boolean {
     for (const char of text) {
         const codePoint = char.codePointAt(0) || 0;
@@ -102,7 +123,7 @@ export function checkEvasionPatterns(input: RuleInput): Finding[] {
     // A JSON table covering hundreds of letters (font metrics, transliteration)
     // contains every look-alike without imitating a word.
     const letterTable = /\.json$/i.test(input.context?.filePath || '') && new Set(input.text.match(/[^\x00-\x7F]/gu) || []).size > 150;
-    const cyrillicHomoglyph = letterTable ? undefined : input.text.match(CYRILLIC_HOMOGLYPHS)?.[0];
+    const cyrillicHomoglyph = letterTable ? undefined : disguisedCyrillic(input.text);
     const mathHomoglyph = letterTable ? undefined : Array.from(input.text).find((char) => {
         const codePoint = char.codePointAt(0) || 0;
         return codePoint >= 0x1D400 && codePoint <= 0x1D7FF;

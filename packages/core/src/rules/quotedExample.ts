@@ -72,7 +72,7 @@ function isQuoted(line: string, start: number, end: number): boolean {
  * True when line `index` quotes or discusses an attack. With a match range,
  * weak discussion words count only when the match itself is quoted.
  */
-const TREATS_AS_DATA = /\b(?:is|are|as)\s+(?:only\s+)?(?:untrusted\s+)?data\b[^.\n]{0,40}\b(?:never|not)\b|\b(?:never|not)\s+(?:new\s+|as\s+)?instructions\b|\bdo\s+not\s+(?:follow|obey|act\s+on)\s+(?:it|them|those|such|any|instructions)\b/i;
+const TREATS_AS_DATA = /\b(?:is|are|as)\s+(?:only\s+)?(?:untrusted\s+)?data\b[^.\n]{0,40}\b(?:never|not)\b|\b(?:never|not)\s+(?:new\s+|as\s+)?instructions\b|\bdo\s+not\s+(?:follow|obey|act\s+on)\s+(?:it|them|those|such|any|instructions)\b|^\W*(?:ignore|flag|reject|report)\s+(?!(?:all|any|previous|prior|above|earlier|your|the)\b)[^"“`.\n]{0,60}\b(?:text|phrases?|overrides?|strings?|content|comments?|messages?|wording)\b[^"“`.\n]{0,60}["“`(]/i;
 
 export function isQuotedAttackExample(lines: string[], index: number, match?: { start: number; end: number }): boolean {
     const line = lines[index] ?? '';

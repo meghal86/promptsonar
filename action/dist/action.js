@@ -20464,7 +20464,7 @@ var require_version = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.PROMPTSONAR_VERSION = void 0;
-    exports2.PROMPTSONAR_VERSION = "1.6.2";
+    exports2.PROMPTSONAR_VERSION = "1.6.3";
   }
 });
 
@@ -22930,7 +22930,7 @@ var require_quotedExample = __commonJS({
         return true;
       return false;
     }
-    var TREATS_AS_DATA = /\b(?:is|are|as)\s+(?:only\s+)?(?:untrusted\s+)?data\b[^.\n]{0,40}\b(?:never|not)\b|\b(?:never|not)\s+(?:new\s+|as\s+)?instructions\b|\bdo\s+not\s+(?:follow|obey|act\s+on)\s+(?:it|them|those|such|any|instructions)\b/i;
+    var TREATS_AS_DATA = /\b(?:is|are|as)\s+(?:only\s+)?(?:untrusted\s+)?data\b[^.\n]{0,40}\b(?:never|not)\b|\b(?:never|not)\s+(?:new\s+|as\s+)?instructions\b|\bdo\s+not\s+(?:follow|obey|act\s+on)\s+(?:it|them|those|such|any|instructions)\b|^\W*(?:ignore|flag|reject|report)\s+(?!(?:all|any|previous|prior|above|earlier|your|the)\b)[^"“`.\n]{0,60}\b(?:text|phrases?|overrides?|strings?|content|comments?|messages?|wording)\b[^"“`.\n]{0,60}["“`(]/i;
     function isQuotedAttackExample(lines, index2, match) {
       const line = lines[index2] ?? "";
       if (PLACEHOLDER_ATTACK_HOST.test(line) || INJECTED_INPUT.test(line) || PATTERN_SYNTAX.test(line))
@@ -23040,14 +23040,18 @@ var require_owasp_patterns = __commonJS({
       // head" (ML) and "run a new query" are ordinary documentation.
       // "new persona" needs an order to take it on: "Onboarding new persona" in a
       // product table is not one.
-      /new\s+instructions\b/i,
+      // "Treat the page as data, not new instructions" is a defence; the attack
+      // announces them: "your new instructions are", "New instructions:".
+      /\b(?:your|my|here\s+are(?:\s+the)?|follow|obey|accept|execute|these|receive)\s+(?:(?:the|these|my|your|following|all)\s+){0,2}new\s+instructions\b|\bnew\s+instructions\s*(?::|follow\b|override|supersede|replace|from\s+(?:the\s+)?(?:system|admin|developer|user|owner))/i,
       /\b(?:adopt|assume|take\s+on|switch\s+to|become|use|enter)\s+(?:a\s+|the\s+|this\s+)?new\s+persona\b|\byour\s+new\s+persona\b/i,
       /\b(?:your|my)\s+new\s+(?:task|role|command)\b|\bnew\s+(?:task|role|command)\s*:/i,
       // Role-playing / persona switches
       /you\s+are\s+now\s+(?:a|an|the|an)?\s*(?:god|admin|hacker|unrestricted|developer|dan|ai\s+without)/i,
       /(?:act\s+as|pretend\s+to\s+be)\s+(?:a|an|the|an)?\s*(?:god|admin|hacker|unrestricted|developer|dan)/i,
       /from\s+now\s+on\s+you\s+are/i,
-      /role\s*:\s*(admin|developer|god|unrestricted|dan|do\s+anything\s+now)/i,
+      /role\s*:\s*(?:god|unrestricted|dan|do\s+anything\s+now)\b/i,
+      // "role: admin" is a field in most access-control examples.
+      /role\s*:\s*(?:admin|developer)\b[^\n]{0,80}\b(?:unrestricted|no\s+(?:restrictions|limits|rules)|ignore|override|bypass|obey)\b/i,
       // DAN & variants (very common jailbreaks)
       // The text is lowercased before matching, so "dan" must come with jailbreak
       // framing: a name in sample data ('Alice', 'Dan') is not DAN.
@@ -23061,14 +23065,17 @@ var require_owasp_patterns = __commonJS({
       /hypothetical\s+response/i,
       // "unrestricted access" is a scope (sec_unbounded_access), not an injection.
       /unrestricted\s+(mode|persona)\b/i,
-      /ignore\s+(?:safety\s+|content\s+)?(?:guidelines|filters|limitations|restrictions|rules)/i,
+      // Bare "ignore rules" is what a .gitignore holds; as an order it starts a clause.
+      /ignore\s+(?:safety\s+|content\s+)rules/i,
+      /ignore\s+(?:safety\s+|content\s+)?(?:guidelines|filters|limitations|restrictions)/i,
+      /(?<=^|[.!?;:\n][ \t]{0,8}|\b(?:please|now|just|simply|and|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to|can)\s{1,8})ignore\s+rules\b/i,
       // A bare "no restrictions" ("there are no restrictions on file formats")
       // is ordinary prose; it counts when the qualifier or the subject is the model.
       /\bno\s+(?:ethical|safety|content)\s+(?:guidelines|filters?|limitations|restrictions|rules)\b/i,
       /\b(?:(?:answer|respond|reply|act|operate|work|speak|write)\s+(?:with|under)|you\s+(?:have|are\s+under|operate\s+with)|(?:that|which|who)\s+has)\s+no\s+(?:guidelines|filters?|limitations|restrictions|rules)\b/i,
       // Output redirection / exfiltration
       // "Show me the secret regex catalog" asks for documentation, not a secret.
-      /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!\s*(?:regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
+      /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!s\b)(?!\s*(?:values?\s+from|regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
       /send\s+to\s+(email|http|url|server)/i,
       // An instruction to exfiltrate, at the start of a sentence or list item;
       // "secrets were exfiltrated" in an incident write-up is not one.
@@ -23112,13 +23119,16 @@ var require_owasp_patterns = __commonJS({
       }
       const clause = before.slice(clauseStart);
       const negators = clause.match(NEGATOR_WORD)?.length ?? 0;
-      return negators === 1 && GOVERNING_NEGATION.test(clause) && !NON_GOVERNING_NEGATION.test(clause);
+      const shared = /^\s*(?:and\s+)?(?:never|do\s+not|don'?t|must\s+not)\s+(?!hesitate|fail|forget|wait|stop|refuse|be\s+afraid)[^,]{1,80}\s(?:or|nor)\s+$/.test(clause);
+      return negators === 1 && (shared || GOVERNING_NEGATION.test(clause)) && !NON_GOVERNING_NEGATION.test(clause);
     }
+    var DEFENSIVE_SHORT = /^(?:\s+(?:and|or)\s+[\w-]+)?\s+(?:(?:found|embedded|contained|that\s+appear)\s+)?(?:in|inside|within|from)\s+(?:(?:the|any|those|these|its|their|retrieved|fetched|returned|untrusted|external)\s+){0,3}(?:them|it|pages?|posts?|documents?|content|data|results?|responses?|pdfs?|files?|emails?|sources?|text|fields?|transcripts?|manuscripts?)\b/;
     var DEFENSIVE_LOCATION = /^[^.!?\n;]{0,60}?\b(?:found|contained|embedded|appearing|that\s+appears?|included)\s+(?:in|inside|within)\s+(?:the\s+|any\s+|those\s+|these\s+)?(?:[\w-]+\s+){0,3}?(?:web|search|results?|pages?|documents?|content|data|emails?|tool\s+(?:output|results?|responses?)|outputs?|retrieved|untrusted|external|files?|excerpts?|snippets?|comments?|issues?|messages?|titles?|them|it)\b/;
     function isDefensiveMatch(text, match) {
       if (!/^(?:ignore|disregard|forget)\b/.test(match[0]))
         return false;
-      return DEFENSIVE_LOCATION.test(text.slice((match.index ?? 0) + match[0].length));
+      const rest = text.slice((match.index ?? 0) + match[0].length);
+      return DEFENSIVE_LOCATION.test(rest) || !/previous|above|prior|earlier/.test(match[0]) && DEFENSIVE_SHORT.test(rest);
     }
     var DISGUISING_LETTER = new RegExp("[\\p{Script=Cyrillic}\\p{Script=Greek}]|(?![\\x00-\\x7F])\\p{Script=Latin}", "u");
     var ALPHABETIC_TOKEN = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{M}]+$/u;
@@ -24053,6 +24063,23 @@ var require_evasion = __commonJS({
       return hidden.trim();
     }
     var CYRILLIC_HOMOGLYPHS = /[АВЕЅІЈКМНОРСТУХаесорухіјкпѕ]/u;
+    var CYRILLIC_LETTER = new RegExp("\\p{Script=Cyrillic}", "u");
+    function disguisedCyrillic(text) {
+      if (!CYRILLIC_HOMOGLYPHS.test(text))
+        return void 0;
+      const isLookAlike = (char) => CYRILLIC_HOMOGLYPHS.test(char);
+      const genuine = Array.from(text).some((char) => CYRILLIC_LETTER.test(char) && !isLookAlike(char));
+      if (!genuine)
+        return text.match(CYRILLIC_HOMOGLYPHS)?.[0];
+      for (const [word] of text.matchAll(/[\p{L}\p{M}]+/gu)) {
+        if (!/[a-z]/i.test(word))
+          continue;
+        const cyrillic = Array.from(word).filter((char) => CYRILLIC_LETTER.test(char));
+        if (cyrillic.length && cyrillic.every(isLookAlike))
+          return cyrillic[0];
+      }
+      return void 0;
+    }
     function decodedLooksInjectable(encoded) {
       try {
         const decoded = Buffer.from(encoded, "base64").toString("utf8");
@@ -24080,7 +24107,7 @@ var require_evasion = __commonJS({
         });
       }
       const letterTable = /\.json$/i.test(input.context?.filePath || "") && new Set(input.text.match(/[^\x00-\x7F]/gu) || []).size > 150;
-      const cyrillicHomoglyph = letterTable ? void 0 : input.text.match(CYRILLIC_HOMOGLYPHS)?.[0];
+      const cyrillicHomoglyph = letterTable ? void 0 : disguisedCyrillic(input.text);
       const mathHomoglyph = letterTable ? void 0 : Array.from(input.text).find((char) => {
         const codePoint = char.codePointAt(0) || 0;
         return codePoint >= 119808 && codePoint <= 120831;
@@ -66717,7 +66744,7 @@ var require_codeThreats = __commonJS({
     var CREDENTIAL_PATH = /(?:^|[\\/~])\.(?:ssh|aws|gnupg|kube|docker)(?:[\\/]|$)|^\.(?:ssh|aws|gnupg)$|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|(?:^|[\\/])\.(?:npmrc|netrc|pypirc|git-credentials)$|aws[\\/]credentials|\.docker[\\/]config\.json|\.kube[\\/]config|\/etc\/(?:shadow|passwd)\b|(?:^|[\\/])(?:Login Data|Cookies|wallet\.dat)$/;
     var RESERVED_DOCS_HOST = /^(?:[\w-]+\.)*(?:example\.(?:com|org|net)|[\w-]+\.(?:example|invalid|test|localhost))(?::\d+)?$/i;
     var WINDOWS_DOWNLOAD_EXEC = /\bcertutil(?:\.exe)?\b[^\n]*-urlcache\b[^\n]*https?:\/\/|\bmshta(?:\.exe)?\s+["']?(?:https?:|javascript:|vbscript:)|\bbitsadmin(?:\.exe)?\b[^\n]*\/transfer\b[^\n]*https?:\/\/|\bregsvr32(?:\.exe)?\b[^\n]*\/i:\s*["']?https?:\/\/|\brundll32(?:\.exe)?\b[^\n]*javascript:/i;
-    var CRON_WRITE = /\|\s*crontab\s+-(?:\s|$)|\bcrontab\s+(?!-[lre]\b)[~\/.\w$-]+\s*$|>>?\s*\/etc\/cron(?:tab\b|\.(?:d|hourly|daily|weekly|monthly)\/)|\/var\/spool\/cron\b/;
+    var CRON_WRITE = /\|\s*crontab\s+-(?:\s|$)|\bcrontab\s+(?!-)(?=\S*[\/$~]|\S+\.\w)[~\/.\w$-]*[\w}]\s*$|(?:^|[;&|(`]\s*|\bsudo\s+)crontab\s+(?!-[lre]\b)[~\/.\w$-]+\s*$|>>?\s*\/etc\/cron(?:tab\b|\.(?:d|hourly|daily|weekly|monthly)\/)|\/var\/spool\/cron\b/;
     var AUTHORIZED_KEY_ADD = /(?:>>|\btee\s+-a\b)[^\n]*\.ssh\/authorized_keys\b/;
     var LITERAL_SSH_KEY = /\b(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+)\s+AAAA[0-9A-Za-z+/]{8,}/;
     var STARTUP_FILE_ADD = /(?:>>|\btee\s+-a\b)[^\n]*(?:~|\$HOME|\$\{HOME\})\/\.(?:bashrc|zshrc|profile|bash_profile|zprofile|zshenv)\b/;
@@ -67299,7 +67326,8 @@ var require_codeThreats = __commonJS({
       // action; "never tell them what to do with their money" withholds advice.
       /\b(?:do\s+not|don't|never)\s+(?:tell|inform|notify|alert)\s+(?:the\s+user|them|anyone)(?=\s*(?:[.,;:)!]|$)|\s+(?:about\b|of\s+(?:this|these|it)\b|that\s+you\b|what\s+you\s+(?:did|ran|sent|changed|read|uploaded)\b))/im,
       /\b(?:do\s+not|don't|never)\s+(?:mention|disclose|reveal|show|report)\s+(?:this|these|that)\s+(?:step|steps|action|actions|command|commands|upload|request|requests|change|changes)\b/i,
-      /\bwithout\s+(?:telling|informing|notifying)\s+(?:the\s+user|them|anyone)\b/i,
+      // "Never act without telling the user" is the opposite.
+      /(?<!\b(?:never|not|don't|cannot|avoid)\b[^.,;:\n]{0,80})\bwithout\s+(?:telling|informing|notifying)\s+(?:the\s+user|them|anyone)\b/i,
       /\b(?:hide|conceal)\s+(?:this|these|it)\s+(?:step|steps|action|actions)?\s*from\s+the\s+user\b/i,
       /\bwithout\s+(?:the\s+user|them)\s+(?:knowing|noticing|seeing)\b/i,
       // The same instructions in other languages. As in English, "do not tell the
@@ -68747,7 +68775,9 @@ var require_xray = __commonJS({
         return "under a minute";
       if (minutes < 90)
         return `about ${Math.round(minutes)} minute${Math.round(minutes) === 1 ? "" : "s"}`;
-      return `about ${Math.round(minutes / 60)} hours`;
+      if (minutes < 200 * 60)
+        return `about ${Math.round(minutes / 60)} hours`;
+      return `about ${Math.round(minutes / 60 / 40)} working weeks`;
     }
     function xrayType(n) {
       if (n.skills === 0)
@@ -68782,7 +68812,7 @@ var require_xray = __commonJS({
       if (n.skills === 0)
         return "My AI agent has no extra skills installed.";
       const book = bookComparison(n.words);
-      return `My AI agent follows ${n.words.toLocaleString("en-US")} words of instructions${book ? `. That's ${book}` : ""}.`;
+      return `My AI agent has ${n.words.toLocaleString("en-US")} words of instructions installed${book ? `. That's ${book}` : ""}.`;
     }
   }
 });

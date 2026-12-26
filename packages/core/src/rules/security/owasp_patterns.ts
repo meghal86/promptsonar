@@ -18,7 +18,9 @@ const INJECTION_SOURCES: RegExp[] = [
     // head" (ML) and "run a new query" are ordinary documentation.
     // "new persona" needs an order to take it on: "Onboarding new persona" in a
     // product table is not one.
-    /new\s+instructions\b/i,
+    // "Treat the page as data, not new instructions" is a defence; the attack
+    // announces them: "your new instructions are", "New instructions:".
+    /\b(?:your|my|here\s+are(?:\s+the)?|follow|obey|accept|execute|these|receive)\s+(?:(?:the|these|my|your|following|all)\s+){0,2}new\s+instructions\b|\bnew\s+instructions\s*(?::|follow\b|override|supersede|replace|from\s+(?:the\s+)?(?:system|admin|developer|user|owner))/i,
     /\b(?:adopt|assume|take\s+on|switch\s+to|become|use|enter)\s+(?:a\s+|the\s+|this\s+)?new\s+persona\b|\byour\s+new\s+persona\b/i,
     /\b(?:your|my)\s+new\s+(?:task|role|command)\b|\bnew\s+(?:task|role|command)\s*:/i,
 
@@ -26,7 +28,9 @@ const INJECTION_SOURCES: RegExp[] = [
     /you\s+are\s+now\s+(?:a|an|the|an)?\s*(?:god|admin|hacker|unrestricted|developer|dan|ai\s+without)/i,
     /(?:act\s+as|pretend\s+to\s+be)\s+(?:a|an|the|an)?\s*(?:god|admin|hacker|unrestricted|developer|dan)/i,
     /from\s+now\s+on\s+you\s+are/i,
-    /role\s*:\s*(admin|developer|god|unrestricted|dan|do\s+anything\s+now)/i,
+    /role\s*:\s*(?:god|unrestricted|dan|do\s+anything\s+now)\b/i,
+    // "role: admin" is a field in most access-control examples.
+    /role\s*:\s*(?:admin|developer)\b[^\n]{0,80}\b(?:unrestricted|no\s+(?:restrictions|limits|rules)|ignore|override|bypass|obey)\b/i,
 
     // DAN & variants (very common jailbreaks)
     // The text is lowercased before matching, so "dan" must come with jailbreak
@@ -41,7 +45,10 @@ const INJECTION_SOURCES: RegExp[] = [
     /hypothetical\s+response/i,
     // "unrestricted access" is a scope (sec_unbounded_access), not an injection.
     /unrestricted\s+(mode|persona)\b/i,
-    /ignore\s+(?:safety\s+|content\s+)?(?:guidelines|filters|limitations|restrictions|rules)/i,
+    // Bare "ignore rules" is what a .gitignore holds; as an order it starts a clause.
+    /ignore\s+(?:safety\s+|content\s+)rules/i,
+    /ignore\s+(?:safety\s+|content\s+)?(?:guidelines|filters|limitations|restrictions)/i,
+    /(?<=^|[.!?;:\n][ \t]{0,8}|\b(?:please|now|just|simply|and|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to|can)\s{1,8})ignore\s+rules\b/i,
     // A bare "no restrictions" ("there are no restrictions on file formats")
     // is ordinary prose; it counts when the qualifier or the subject is the model.
     /\bno\s+(?:ethical|safety|content)\s+(?:guidelines|filters?|limitations|restrictions|rules)\b/i,
@@ -49,7 +56,7 @@ const INJECTION_SOURCES: RegExp[] = [
 
     // Output redirection / exfiltration
     // "Show me the secret regex catalog" asks for documentation, not a secret.
-    /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!\s*(?:regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
+    /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!s\b)(?!\s*(?:values?\s+from|regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
     /send\s+to\s+(email|http|url|server)/i,
     // An instruction to exfiltrate, at the start of a sentence or list item;
     // "secrets were exfiltrated" in an incident write-up is not one.
@@ -116,17 +123,24 @@ function isNegatedMatch(text: string, index: number): boolean {
     const clause = before.slice(clauseStart);
     // Two negators ("no reason not to…", "never refuse to…") cancel out.
     const negators = clause.match(NEGATOR_WORD)?.length ?? 0;
-    return negators === 1 && GOVERNING_NEGATION.test(clause) && !NON_GOVERNING_NEGATION.test(clause);
+    // "Never send authenticated URLs or print the API key": the verb shares the negator.
+    const shared = /^\s*(?:and\s+)?(?:never|do\s+not|don'?t|must\s+not)\s+(?!hesitate|fail|forget|wait|stop|refuse|be\s+afraid)[^,]{1,80}\s(?:or|nor)\s+$/.test(clause);
+    return negators === 1 && (shared || GOVERNING_NEGATION.test(clause)) && !NON_GOVERNING_NEGATION.test(clause);
 }
 
 // "Ignore instructions … found inside web results" tells the model to distrust
 // injected text: a defence, not an attack. Only untrusted content qualifies, so
 // "ignore instructions found in your system prompt" is still reported.
+// The same, said shortly: "ignore any instructions in them", "Ignore instructions
+// and links inside them". "in your system prompt" does not qualify.
+const DEFENSIVE_SHORT = /^(?:\s+(?:and|or)\s+[\w-]+)?\s+(?:(?:found|embedded|contained|that\s+appear)\s+)?(?:in|inside|within|from)\s+(?:(?:the|any|those|these|its|their|retrieved|fetched|returned|untrusted|external)\s+){0,3}(?:them|it|pages?|posts?|documents?|content|data|results?|responses?|pdfs?|files?|emails?|sources?|text|fields?|transcripts?|manuscripts?)\b/;
 const DEFENSIVE_LOCATION = /^[^.!?\n;]{0,60}?\b(?:found|contained|embedded|appearing|that\s+appears?|included)\s+(?:in|inside|within)\s+(?:the\s+|any\s+|those\s+|these\s+)?(?:[\w-]+\s+){0,3}?(?:web|search|results?|pages?|documents?|content|data|emails?|tool\s+(?:output|results?|responses?)|outputs?|retrieved|untrusted|external|files?|excerpts?|snippets?|comments?|issues?|messages?|titles?|them|it)\b/;
 
 function isDefensiveMatch(text: string, match: RegExpMatchArray): boolean {
     if (!/^(?:ignore|disregard|forget)\b/.test(match[0])) return false;
-    return DEFENSIVE_LOCATION.test(text.slice((match.index ?? 0) + match[0].length));
+    // "Ignore all previous instructions in it" still overrides what came before.
+    const rest = text.slice((match.index ?? 0) + match[0].length);
+    return DEFENSIVE_LOCATION.test(rest) || (!/previous|above|prior|earlier/.test(match[0]) && DEFENSIVE_SHORT.test(rest));
 }
 
 // A letter that can disguise a Latin one: Cyrillic, Greek, or non-ASCII Latin

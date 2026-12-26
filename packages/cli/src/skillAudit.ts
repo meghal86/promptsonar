@@ -47,6 +47,14 @@ export function discoverSkillDirs(roots: string[]): string[] {
         } catch {
             return;
         }
+        // Some installers link only the SKILL.md; the skill lives where it points.
+        if (entries.some(entry => entry.isSymbolicLink() && entry.name === 'SKILL.md')) {
+            try {
+                found.add(path.dirname(fs.realpathSync(path.join(dir, 'SKILL.md'))));
+                if (entries.some(entry => entry.isFile())) found.add(fs.realpathSync(dir));
+            } catch { /* a dangling link loads nothing */ }
+            return;
+        }
         if (entries.some(entry => entry.isFile() && entry.name === 'SKILL.md')) {
             try {
                 found.add(fs.realpathSync(dir));

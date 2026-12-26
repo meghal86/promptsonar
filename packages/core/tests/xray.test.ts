@@ -21,13 +21,14 @@ describe('agent X-ray card', () => {
         expect(bookComparison(50_000)).toBe('longer than The Great Gatsby');
         expect(bookComparison(229_751)).toBe('longer than Moby-Dick');
         expect(bookComparison(1_300_000)).toBe('2 times as long as War and Peace');
-        expect(xrayHeadline(card())).toBe("My AI agent follows 229,751 words of instructions. That's longer than Moby-Dick.");
-        expect(xrayHeadline(card({ words: 300 }))).toBe('My AI agent follows 300 words of instructions.');
+        expect(xrayHeadline(card())).toBe("My AI agent has 229,751 words of instructions installed. That's longer than Moby-Dick.");
+        expect(xrayHeadline(card({ words: 300 }))).toBe('My AI agent has 300 words of instructions installed.');
     });
 
     it('reading time and types', () => {
         expect(readingTime(238)).toBe('about 1 minute');
         expect(readingTime(229_751)).toBe('about 16 hours');
+        expect(readingTime(7_000_000)).toBe('about 12 working weeks');
         expect(xrayType(card()).name).toBe('The Skeleton Key');
         expect(xrayType(card({ online: 0 })).name).toBe('The Power Tool');
         expect(xrayType(card({ canRun: 5 })).name).toBe('The Bookworm');

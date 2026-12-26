@@ -11,7 +11,7 @@ export interface XrayNumbers {
     online: number;
     /** Skills that mention passwords, tokens or API keys. */
     keys: number;
-    /** Words of instructions. */
+    /** Words in each SKILL.md and the files it sends the agent to. */
     words: number;
     /** Non-blank lines of code shipped with the skills. */
     codeLines: number;
@@ -45,7 +45,8 @@ export function readingTime(words: number): string {
     const minutes = words / WORDS_PER_MINUTE;
     if (minutes < 1) return 'under a minute';
     if (minutes < 90) return `about ${Math.round(minutes)} minute${Math.round(minutes) === 1 ? '' : 's'}`;
-    return `about ${Math.round(minutes / 60)} hours`;
+    if (minutes < 200 * 60) return `about ${Math.round(minutes / 60)} hours`;
+    return `about ${Math.round(minutes / 60 / 40)} working weeks`;
 }
 
 export interface XrayType { name: string; line: string }
@@ -82,5 +83,5 @@ export function decodeXray(code: string): XrayNumbers | undefined {
 export function xrayHeadline(n: XrayNumbers): string {
     if (n.skills === 0) return 'My AI agent has no extra skills installed.';
     const book = bookComparison(n.words);
-    return `My AI agent follows ${n.words.toLocaleString('en-US')} words of instructions${book ? `. That's ${book}` : ''}.`;
+    return `My AI agent has ${n.words.toLocaleString('en-US')} words of instructions installed${book ? `. That's ${book}` : ''}.`;
 }

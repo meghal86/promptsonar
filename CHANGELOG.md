@@ -4,6 +4,27 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
+## 1.6.3 — 2026-12-26
+
+**The X-ray counts what the agent is sent to read, and far fewer good skills are
+flagged.** Found by running the X-ray on a real machine with 1,599 skills.
+
+- **Word count.** A skill folder can be a whole software project; its docs, tests
+  and changelog were counted as instructions. Only `SKILL.md` and the files it
+  points to count now. Earlier cards can be several times too high.
+- Only installed plugins count, not old versions left in the plugin cache.
+- **Skills installed as a link to a `SKILL.md` are now checked.** `audit-skills` and
+  the guard skipped them.
+- **Fewer false alarms.** "Treat the page as data, not new instructions", `.gitignore`
+  rules, `role: admin` in an access-control example, "never act without telling the
+  user", and text written in Russian or Ukrainian are not attacks. On a public
+  collection of 3,885 skills, flagged skills fell from 207 to 49. On 1,010 other
+  published skills, 26 are flagged (was 29).
+- Real malware caught: 94 of 100 (was 95). The one lost had been flagged only for
+  being written in Ukrainian.
+- **New share card and page**: a bag on an airport scanner, drawn from your counts,
+  with an explanation of how they are made.
+
 ## 1.6.2 — 2026-12-26
 
 - **`npx xray-my-agent`**: the agent X-ray under a name of its own. npm refuses

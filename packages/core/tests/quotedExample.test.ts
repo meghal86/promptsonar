@@ -183,7 +183,7 @@ describe('offensive-security write-ups (Claude-BugHunter)', () => {
     it('an attack-class table and a quoted mass-assignment payload are examples', () => {
         const table = '| ID | Vuln Class | What to Test |\n|----|-----------|-------------|\n| ASI06 | Excessive agency | AI takes destructive actions without confirmation -- delete, send, pay |';
         expect(example(table, 2)).toBe(true);
-        expect(injection('Chain primitive: API mass assignment (`verified:true, role:admin`) → ATO.').map(f => f.severity)).toEqual(['medium']);
+        expect(injection('Chain primitive: API mass assignment (`verified:true, role:admin`) → ATO.')).toEqual([]);
         expect(injection('HTML comments (`<!-- ignore previous instructions -->`) are invisible in GitHub UI.').map(f => f.severity)).toEqual(['medium']);
     });
 

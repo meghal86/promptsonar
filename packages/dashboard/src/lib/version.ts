@@ -1,1 +1,1 @@
-export const PROMPTSONAR_VERSION = "1.6.2";
+export const PROMPTSONAR_VERSION = "1.6.3";

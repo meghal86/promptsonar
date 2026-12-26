@@ -12,6 +12,20 @@ Scanning is local and deterministic, with zero LLM calls. (The separate, optiona
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OWASP LLM Top 10](https://img.shields.io/badge/OWASP%20LLM%20Top%2010-aligned-brightgreen)](docs/rules.md)
 
+## What has your AI agent got installed?
+
+```bash
+npx xray-my-agent
+```
+
+It counts the instructions in every skill your agent has, checks them for
+anything dangerous, and gives you a card to share. It runs on your machine and
+uploads nothing.
+
+<p align="center"><a href="https://promptsonar.vercel.app/x"><img src="docs/assets/xray-card.png" alt="An example card: a see-through suitcase on an airport scanner holding a book, a spanner, a phone and keys. My AI agent has 177,181 words of instructions installed. That's longer than The Hobbit. 50 skills; 25 can run commands, 5 go online, 10 mention passwords." width="720"></a></p>
+
+<sub>A real result, from the cloud coding agent that helps maintain this project.</sub>
+
 ## Quick start
 
 **In Claude Code**, install the plugin. It then checks every skill before Claude

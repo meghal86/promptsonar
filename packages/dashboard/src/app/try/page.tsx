@@ -1239,6 +1239,10 @@ export default function TryPage() {
             see whether it can reach your shell, credentials or the network.
             Runs the same checks as the CLI. Nothing is stored.
           </p>
+          <p className="text-[14px] text-[#57534E]">
+            Curious what your own agent has installed?{" "}
+            <a href="/x" className="font-bold text-[#1C1917] underline underline-offset-4">Run npx xray-my-agent</a>
+          </p>
         </div>
 
         <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#E4E3DE] bg-white p-1 shadow-sm">

@@ -20,6 +20,6 @@ describe('VS Code manifest commands', () => {
     });
 
     it('depends on the workflow-aware core package', () => {
-        expect(manifest.dependencies['@promptsonar/core']).toBe('^1.6.2');
+        expect(manifest.dependencies['@promptsonar/core']).toBe('^1.6.3');
     });
 });
