@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.4
+
+Fewer false alarms: quoted attack phrases, lists of commands to block, and requests
+to your own computer are no longer reported as attacks.
+
 ## 1.6.3
 
 Fewer false alarms: advice to distrust injected text, `.gitignore` rules, and text

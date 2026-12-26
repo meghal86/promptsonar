@@ -1,6 +1,6 @@
 {
   "name": "@promptsonar/core",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "description": "Engine for the PromptSonar static security scanner: MCP configs, agent instructions and prompts. Deterministic, zero LLM calls.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

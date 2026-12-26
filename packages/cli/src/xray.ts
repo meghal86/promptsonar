@@ -18,7 +18,8 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '__pycache__', '.venv', 'venv
 export interface XrayResult {
     numbers: XrayNumbers;
     shareUrl: string;
-    /** Local only, never part of the link. */
+    /** Local only, never part of the link: where the skills are, and which is longest. */
+    sources: Array<{ folder: string; skills: number }>;
     longest?: { name: string; words: number };
     toCheck: Array<{ name: string; path: string; verdict: 'block' | 'review' }>;
     runsWithoutAsking: boolean;
@@ -130,16 +131,22 @@ export async function runXray(options: { home?: string; cwd?: string; path?: str
     const roots = options.path ? [path.resolve(options.path)] : defaultSkillRoots(home, cwd);
     const seen = new Set<string>();
     const installed = installedOnly(home);
-    const dirs = discoverSkillDirs(roots).filter(dir => {
-        if (!options.path && !installed(dir)) return false;
-        // The same skill can sit in several places (plugin cache versions, two agents).
-        try {
-            const key = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'SKILL.md'))).digest('hex');
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-        } catch { return false; }
-    });
+    const sources: XrayResult['sources'] = [];
+    const dirs: string[] = [];
+    for (const root of roots) {
+        const found = discoverSkillDirs([root]).filter(dir => {
+            if (!options.path && !installed(dir)) return false;
+            // The same skill can sit in several places (plugin cache versions, two agents).
+            try {
+                const key = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'SKILL.md'))).digest('hex');
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            } catch { return false; }
+        });
+        if (found.length) sources.push({ folder: root.startsWith(home + path.sep) ? `~${root.slice(home.length)}` : root, skills: found.length });
+        dirs.push(...found);
+    }
 
     const numbers: XrayNumbers = { skills: dirs.length, canRun: 0, online: 0, keys: 0, words: 0, codeLines: 0, mcpServers: 0 };
     const toCheck: XrayResult['toCheck'] = [];
@@ -159,7 +166,7 @@ export async function runXray(options: { home?: string; cwd?: string; path?: str
             numbers.mcpServers = servers.size;
         } catch { /* a broken MCP config is audit-mcp's job to explain */ }
     }
-    const result: XrayResult = { numbers, shareUrl: `${SITE}/x/${encodeXray(numbers)}`, longest, toCheck, runsWithoutAsking: !options.path && runsWithoutAsking(home, cwd) };
+    const result: XrayResult = { numbers, sources, shareUrl: `${SITE}/x/${encodeXray(numbers)}`, longest, toCheck, runsWithoutAsking: !options.path && runsWithoutAsking(home, cwd) };
     // The numbers are instant; reading every script for danger takes longer.
     options.onCard?.(result);
     for (const [index, dir] of dirs.entries()) {
@@ -193,6 +200,7 @@ export function formatXrayCard(result: XrayResult): string {
     if (n.codeLines) row(n.codeLines, 'lines of code came with them');
     if (n.mcpServers) row(n.mcpServers, `MCP server${n.mcpServers === 1 ? '' : 's'} connected`);
     lines.push('', `  Your type: ${chalk.bold.magenta(type.name)}`, `  ${type.line}`, '');
+    lines.push(chalk.dim('  Counted in:'), ...[...result.sources].sort((a, b) => b.skills - a.skills).map(source => chalk.dim(`  ${count(source.skills).padStart(9)}  ${source.folder}`)));
     if (result.longest && n.skills > 1) lines.push(chalk.dim(`  Longest: ${result.longest.name} (${count(result.longest.words)} words)`));
     lines.push('', `  ${chalk.bold('Share your card:')} ${chalk.cyan(result.shareUrl)}`, chalk.dim('  Nothing was uploaded. The link holds only the counts above: no names, no findings.'), '');
     return lines.join('\n');

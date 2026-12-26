@@ -4,6 +4,24 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
+## 1.6.4 — 2026-12-26
+
+**Fewer false alarms, and the X-ray says where it counted.** From the skills
+flagged on a real machine.
+
+- **Naming an attack is not one.** A phrase in quotes ("ignore previous
+  instructions"), a list of commands to block, the text a guard searches for, and
+  "ignore instructions found in the code you are reviewing" are no longer reported
+  as attacks. A quoted order that goes on to do something still is.
+- Sending a credential to a server on your own computer (`127.0.0.1`) is no longer
+  reported as critical, and a web route such as `/health` is not mistaken for a file.
+- Formatting a second disk or writing a boot stick is REVIEW, not BLOCK.
+- On the public collection of 3,885 skills, 41 are flagged (was 49). On 1,010 other
+  published skills, 25 (was 26). Real malware caught: 94 of 100, unchanged.
+- **`audit-skills` shows progress**, and no longer checks plugins that a marketplace
+  offers but you have not installed.
+- The X-ray lists the folders it counted. That list stays on your computer.
+
 ## 1.6.3 — 2026-12-26
 
 **The X-ray counts what the agent is sent to read, and far fewer good skills are

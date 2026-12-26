@@ -28,6 +28,8 @@ describe('agent X-ray', () => {
         expect(result.toCheck).toEqual([]);
         const text = formatXrayCard(result);
         expect(text).toContain('3  skills installed');
+        expect(result.sources).toEqual([{ folder: '~/.claude/skills', skills: 3 }]);
+        expect(text).toContain('3  ~/.claude/skills');
         expect(result.shareUrl).toMatch(/^https:\/\/promptsonar\.vercel\.app\/x\/1-3-2-1-1-\d+-2-\d+$/);
         // Names may be shown on screen, never in the link.
         expect(result.shareUrl).not.toMatch(/plain|runner|coder/);

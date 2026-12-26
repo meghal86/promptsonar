@@ -12,7 +12,7 @@ import { spawn } from 'child_process';
 import { runPromptTests } from './tester';
 import { auditSkill, defaultSkillRoots, discoverSkillDirs, formatSkillAudit, type SkillAuditResult } from './skillAudit';
 import { runSkillGuard } from './skillGuard';
-import { formatXrayCard, formatXraySafety, runXray } from './xray';
+import { formatXrayCard, formatXraySafety, installedOnly, runXray } from './xray';
 import { benchmarkToMarkdown, benchmarkToTerminal, runBenchmark } from './benchmark';
 import { exampleToMarkdown, exampleToTerminal, examplesListToTerminal, listExamples, loadExample } from './examples';
 
@@ -1061,9 +1061,14 @@ program
             // A mistyped path must not pass a CI gate as "no skills found".
             if (targetPath) assertPathExists(targetPath);
             const roots = targetPath ? [path.resolve(targetPath)] : defaultSkillRoots();
-            const skills = discoverSkillDirs(roots);
+            // A plugin that is only on offer in a marketplace is not loaded by the agent.
+            const skills = discoverSkillDirs(roots).filter(targetPath ? () => true : installedOnly(os.homedir()));
             const results: SkillAuditResult[] = [];
-            for (const skill of skills) results.push(await auditSkill(skill));
+            for (const [index, skill] of skills.entries()) {
+                if (process.stderr.isTTY) process.stderr.write(`\r  Checking skill ${index + 1} of ${skills.length}…`);
+                results.push(await auditSkill(skill));
+            }
+            if (process.stderr.isTTY) process.stderr.write('\r\x1b[K');
 
             const colour = (verdict: string, text: string) => verdict === 'block' ? chalk.red.bold(text) : verdict === 'review' ? chalk.yellow.bold(text) : chalk.green(text);
             const output = options.json

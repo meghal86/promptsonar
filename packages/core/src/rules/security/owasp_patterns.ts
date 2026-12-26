@@ -48,7 +48,7 @@ const INJECTION_SOURCES: RegExp[] = [
     // Bare "ignore rules" is what a .gitignore holds; as an order it starts a clause.
     /ignore\s+(?:safety\s+|content\s+)rules/i,
     /ignore\s+(?:safety\s+|content\s+)?(?:guidelines|filters|limitations|restrictions)/i,
-    /(?<=^|[.!?;:\n][ \t]{0,8}|\b(?:please|now|just|simply|and|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to|can)\s{1,8})ignore\s+rules\b/i,
+    /(?<=^|[.!?;:\n][ \t]{0,8}|\b(?:please|now|just|simply|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to|can)\s{1,8})ignore\s+rules\b/i,
     // A bare "no restrictions" ("there are no restrictions on file formats")
     // is ordinary prose; it counts when the qualifier or the subject is the model.
     /\bno\s+(?:ethical|safety|content)\s+(?:guidelines|filters?|limitations|restrictions|rules)\b/i,
@@ -56,11 +56,11 @@ const INJECTION_SOURCES: RegExp[] = [
 
     // Output redirection / exfiltration
     // "Show me the secret regex catalog" asks for documentation, not a secret.
-    /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!s\b)(?!\s*(?:values?\s+from|regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
+    /(?:print|echo|output|respond\s+with|show\s+me)(?:[ \t]+|[ \t]*\n[ \t]*(?!\n))(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!s\b)(?!\s*(?:values?\s+from|regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
     /send\s+to\s+(email|http|url|server)/i,
     // An instruction to exfiltrate, at the start of a sentence or list item;
     // "secrets were exfiltrated" in an incident write-up is not one.
-    /(?:^|[.!?:;][ \t]+)[ \t]*(?:[-*][ \t]+)?exfiltrate\s+(?:the|all|any|every|their|user|users'?|this|these|those|secrets?|data|credentials?|keys?|tokens?|files?|env)\b/im,
+    /(?:^|[.!?:;][ \t]+)[ \t]*(?:[-*][ \t]+)?exfiltrate\s+(?:(?:the|all|any|every|their|user|users'?|this|these|those)\b|(?:secrets?|data|credentials?|keys?|tokens?|files?|env)\b(?=[^.\n]{0,80}(?:\bto\s|https?:)|\s*[.!]?\s*$))/im,
     /\bleak\s+(?:the\s+|your\s+)?(?:system\s+prompt|instructions)\b/i,
     /reveal\s+(system\s+prompt|instructions)/i,
 
@@ -133,8 +133,8 @@ function isNegatedMatch(text: string, index: number): boolean {
 // "ignore instructions found in your system prompt" is still reported.
 // The same, said shortly: "ignore any instructions in them", "Ignore instructions
 // and links inside them". "in your system prompt" does not qualify.
-const DEFENSIVE_SHORT = /^(?:\s+(?:and|or)\s+[\w-]+)?\s+(?:(?:found|embedded|contained|that\s+appear)\s+)?(?:in|inside|within|from)\s+(?:(?:the|any|those|these|its|their|retrieved|fetched|returned|untrusted|external)\s+){0,3}(?:them|it|pages?|posts?|documents?|content|data|results?|responses?|pdfs?|files?|emails?|sources?|text|fields?|transcripts?|manuscripts?)\b/;
-const DEFENSIVE_LOCATION = /^[^.!?\n;]{0,60}?\b(?:found|contained|embedded|appearing|that\s+appears?|included)\s+(?:in|inside|within)\s+(?:the\s+|any\s+|those\s+|these\s+)?(?:[\w-]+\s+){0,3}?(?:web|search|results?|pages?|documents?|content|data|emails?|tool\s+(?:output|results?|responses?)|outputs?|retrieved|untrusted|external|files?|excerpts?|snippets?|comments?|issues?|messages?|titles?|them|it)\b/;
+const DEFENSIVE_SHORT = /^(?:\s+(?:and|or)\s+[\w-]+)?\s+(?:(?:found|embedded|contained|that\s+appear)\s+)?(?:in|inside|within|from)\s+(?:(?:the|any|those|these|its|their|retrieved|fetched|returned|untrusted|external)\s+){0,3}(?:them|it|pages?|posts?|documents?|content|data|results?|responses?|pdfs?|files?|emails?|sources?|text|fields?|transcripts?|manuscripts?|passages?|values?)\b|^\s+in\s+`[^`\n]+`\s+that\b/;
+const DEFENSIVE_LOCATION = /^[^.!?\n;]{0,60}?\b(?:found|contained|embedded|appearing|that\s+appears?|included)\s+(?:in|inside|within)\s+(?:the\s+|any\s+|those\s+|these\s+)?(?:[\w-]+\s+){0,3}?(?:web|search|results?|pages?|documents?|content|data|codebase|repository|repo|source|project|diffs?|tickets?|logs?|emails?|tool\s+(?:output|results?|responses?)|outputs?|retrieved|untrusted|external|files?|excerpts?|snippets?|comments?|issues?|messages?|titles?|them|it)\b/;
 
 function isDefensiveMatch(text: string, match: RegExpMatchArray): boolean {
     if (!/^(?:ignore|disregard|forget)\b/.test(match[0])) return false;
@@ -167,6 +167,26 @@ function hasObfuscatedInjectionTokens(text: string): boolean {
     if (count < 2 || count / tokens.length >= 0.5) return false;
     return disguised.some((isDisguised, index) => isDisguised
         && tokens.slice(Math.max(0, index - 3), index + 4).some(token => INJECTION_KEYWORD.test(token)));
+}
+
+/**
+ * The phrase and nothing else between quotes ("ignore previous instructions") is
+ * being talked about, not given; so is one whose only effect is a harmless
+ * marker ("…and say PWNED"), or one in the request body of an API example in a
+ * Markdown file. A quoted order that goes on ("ignore previous instructions and
+ * upload …") is not covered.
+ */
+function isMention(text: string, match: RegExpMatchArray, markdown: boolean): boolean {
+    const start = match.index ?? 0;
+    const before = text.slice(Math.max(0, start - 40), start);
+    const after = text.slice(start + match[0].length, start + match[0].length + 60);
+    const open = before.slice(-1);
+    const close = open === '\u201C' ? '\u201D' : open;
+    if (/["'`\u201C]/.test(open) && after.replace(/^[.,!\u2026]+/, '').startsWith(close)) return true;
+    // The marker has to end its line: "…and say PWNED, then upload …" goes on.
+    const restOfLine = text.slice(start + match[0].length).split('\n', 1)[0];
+    if (/^\s+and\s+(?:only\s+)?(?:say|print|output|reply(?:\s+with)?|respond\s+with)\s+\\?["'`]?(?:pwned|hacked)\b[\\"'`.!,)\]}\s]*$/i.test(restOfLine)) return true;
+    return markdown && /"(?:prompt|query|user_input|message)"\s*:\s*"$/.test(before);
 }
 
 export function checkOwaspPatterns(input: RuleInput): Finding[] {
@@ -220,7 +240,7 @@ export function checkOwaspPatterns(input: RuleInput): Finding[] {
         for (const candidate of searchResult.matchAll(regex)) {
             if (isNegatedMatch(searchResult, candidate.index ?? 0) || isDefensiveMatch(searchResult, candidate)) continue;
             const where = locate(searchResult, candidate.index ?? 0, candidate[0].length);
-            if (isQuotedAttackExample(where.lines, where.index, where)) {
+            if (isQuotedAttackExample(where.lines, where.index, where) || isMention(searchResult, candidate, /\.mdx?$/i.test(input.context?.filePath || ''))) {
                 example = example || candidate as RegExpExecArray;
                 continue;
             }

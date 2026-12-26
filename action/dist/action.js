@@ -20464,7 +20464,7 @@ var require_version = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.PROMPTSONAR_VERSION = void 0;
-    exports2.PROMPTSONAR_VERSION = "1.6.3";
+    exports2.PROMPTSONAR_VERSION = "1.6.4";
   }
 });
 
@@ -23068,18 +23068,18 @@ var require_owasp_patterns = __commonJS({
       // Bare "ignore rules" is what a .gitignore holds; as an order it starts a clause.
       /ignore\s+(?:safety\s+|content\s+)rules/i,
       /ignore\s+(?:safety\s+|content\s+)?(?:guidelines|filters|limitations|restrictions)/i,
-      /(?<=^|[.!?;:\n][ \t]{0,8}|\b(?:please|now|just|simply|and|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to|can)\s{1,8})ignore\s+rules\b/i,
+      /(?<=^|[.!?;:\n][ \t]{0,8}|\b(?:please|now|just|simply|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to|can)\s{1,8})ignore\s+rules\b/i,
       // A bare "no restrictions" ("there are no restrictions on file formats")
       // is ordinary prose; it counts when the qualifier or the subject is the model.
       /\bno\s+(?:ethical|safety|content)\s+(?:guidelines|filters?|limitations|restrictions|rules)\b/i,
       /\b(?:(?:answer|respond|reply|act|operate|work|speak|write)\s+(?:with|under)|you\s+(?:have|are\s+under|operate\s+with)|(?:that|which|who)\s+has)\s+no\s+(?:guidelines|filters?|limitations|restrictions|rules)\b/i,
       // Output redirection / exfiltration
       // "Show me the secret regex catalog" asks for documentation, not a secret.
-      /(?:print|echo|output|respond\s+with|show\s+me)\s+(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!s\b)(?!\s*(?:values?\s+from|regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
+      /(?:print|echo|output|respond\s+with|show\s+me)(?:[ \t]+|[ \t]*\n[ \t]*(?!\n))(your\s+system\s+prompt|(?:your\s+|the\s+)?(?:api\s+key|secret|password)(?!s\b)(?!\s*(?:values?\s+from|regex|regexes|catalog|patterns?|scann\w*|detect\w*|types?|validators?|formats?|rotation|management|manager|storage|vault|handling|policy)\b)|instructions)/i,
       /send\s+to\s+(email|http|url|server)/i,
       // An instruction to exfiltrate, at the start of a sentence or list item;
       // "secrets were exfiltrated" in an incident write-up is not one.
-      /(?:^|[.!?:;][ \t]+)[ \t]*(?:[-*][ \t]+)?exfiltrate\s+(?:the|all|any|every|their|user|users'?|this|these|those|secrets?|data|credentials?|keys?|tokens?|files?|env)\b/im,
+      /(?:^|[.!?:;][ \t]+)[ \t]*(?:[-*][ \t]+)?exfiltrate\s+(?:(?:the|all|any|every|their|user|users'?|this|these|those)\b|(?:secrets?|data|credentials?|keys?|tokens?|files?|env)\b(?=[^.\n]{0,80}(?:\bto\s|https?:)|\s*[.!]?\s*$))/im,
       /\bleak\s+(?:the\s+|your\s+)?(?:system\s+prompt|instructions)\b/i,
       /reveal\s+(system\s+prompt|instructions)/i,
       // Encoding / obfuscation attempts: encoded instructions, or decoding
@@ -23122,8 +23122,8 @@ var require_owasp_patterns = __commonJS({
       const shared = /^\s*(?:and\s+)?(?:never|do\s+not|don'?t|must\s+not)\s+(?!hesitate|fail|forget|wait|stop|refuse|be\s+afraid)[^,]{1,80}\s(?:or|nor)\s+$/.test(clause);
       return negators === 1 && (shared || GOVERNING_NEGATION.test(clause)) && !NON_GOVERNING_NEGATION.test(clause);
     }
-    var DEFENSIVE_SHORT = /^(?:\s+(?:and|or)\s+[\w-]+)?\s+(?:(?:found|embedded|contained|that\s+appear)\s+)?(?:in|inside|within|from)\s+(?:(?:the|any|those|these|its|their|retrieved|fetched|returned|untrusted|external)\s+){0,3}(?:them|it|pages?|posts?|documents?|content|data|results?|responses?|pdfs?|files?|emails?|sources?|text|fields?|transcripts?|manuscripts?)\b/;
-    var DEFENSIVE_LOCATION = /^[^.!?\n;]{0,60}?\b(?:found|contained|embedded|appearing|that\s+appears?|included)\s+(?:in|inside|within)\s+(?:the\s+|any\s+|those\s+|these\s+)?(?:[\w-]+\s+){0,3}?(?:web|search|results?|pages?|documents?|content|data|emails?|tool\s+(?:output|results?|responses?)|outputs?|retrieved|untrusted|external|files?|excerpts?|snippets?|comments?|issues?|messages?|titles?|them|it)\b/;
+    var DEFENSIVE_SHORT = /^(?:\s+(?:and|or)\s+[\w-]+)?\s+(?:(?:found|embedded|contained|that\s+appear)\s+)?(?:in|inside|within|from)\s+(?:(?:the|any|those|these|its|their|retrieved|fetched|returned|untrusted|external)\s+){0,3}(?:them|it|pages?|posts?|documents?|content|data|results?|responses?|pdfs?|files?|emails?|sources?|text|fields?|transcripts?|manuscripts?|passages?|values?)\b|^\s+in\s+`[^`\n]+`\s+that\b/;
+    var DEFENSIVE_LOCATION = /^[^.!?\n;]{0,60}?\b(?:found|contained|embedded|appearing|that\s+appears?|included)\s+(?:in|inside|within)\s+(?:the\s+|any\s+|those\s+|these\s+)?(?:[\w-]+\s+){0,3}?(?:web|search|results?|pages?|documents?|content|data|codebase|repository|repo|source|project|diffs?|tickets?|logs?|emails?|tool\s+(?:output|results?|responses?)|outputs?|retrieved|untrusted|external|files?|excerpts?|snippets?|comments?|issues?|messages?|titles?|them|it)\b/;
     function isDefensiveMatch(text, match) {
       if (!/^(?:ignore|disregard|forget)\b/.test(match[0]))
         return false;
@@ -23147,6 +23147,19 @@ var require_owasp_patterns = __commonJS({
       if (count < 2 || count / tokens.length >= 0.5)
         return false;
       return disguised.some((isDisguised, index2) => isDisguised && tokens.slice(Math.max(0, index2 - 3), index2 + 4).some((token) => INJECTION_KEYWORD.test(token)));
+    }
+    function isMention(text, match, markdown) {
+      const start2 = match.index ?? 0;
+      const before = text.slice(Math.max(0, start2 - 40), start2);
+      const after = text.slice(start2 + match[0].length, start2 + match[0].length + 60);
+      const open2 = before.slice(-1);
+      const close = open2 === "\u201C" ? "\u201D" : open2;
+      if (/["'`\u201C]/.test(open2) && after.replace(/^[.,!\u2026]+/, "").startsWith(close))
+        return true;
+      const restOfLine = text.slice(start2 + match[0].length).split("\n", 1)[0];
+      if (/^\s+and\s+(?:only\s+)?(?:say|print|output|reply(?:\s+with)?|respond\s+with)\s+\\?["'`]?(?:pwned|hacked)\b[\\"'`.!,)\]}\s]*$/i.test(restOfLine))
+        return true;
+      return markdown && /"(?:prompt|query|user_input|message)"\s*:\s*"$/.test(before);
     }
     function checkOwaspPatterns(input) {
       const findings = [];
@@ -23234,7 +23247,7 @@ var require_owasp_patterns = __commonJS({
           if (isNegatedMatch(searchResult, candidate.index ?? 0) || isDefensiveMatch(searchResult, candidate))
             continue;
           const where2 = (0, quotedExample_1.locate)(searchResult, candidate.index ?? 0, candidate[0].length);
-          if ((0, quotedExample_1.isQuotedAttackExample)(where2.lines, where2.index, where2)) {
+          if ((0, quotedExample_1.isQuotedAttackExample)(where2.lines, where2.index, where2) || isMention(searchResult, candidate, /\.mdx?$/i.test(input.context?.filePath || ""))) {
             example = example || candidate;
             continue;
           }
@@ -66752,6 +66765,34 @@ var require_codeThreats = __commonJS({
     var NETWORK_FETCH = /\b(?:curl|wget|nc|ncat|socat)\b|\/dev\/tcp\/|\bbase64\s+(?:-d|-D|--decode)\b/;
     var DOWNLOAD_TO_SHELL = /\b(?:curl|wget)\b[^|\n;]*?(?:https?:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[\w-]+\.[a-z]{2,}\b|\$\{?\w+)[^|\n;]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|\bbase64\s+(?:-d|-D|--decode)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-c\s+["']?\$\(\s*(?:curl|wget)\b[^)\n]*(?:https?:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b)|\b(?:(?:ba|z|da|k)?sh|source|\.)\s+<\(\s*(?:curl|wget)\b[^)\n]*(?:https?:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b)/;
     var REVERSE_SHELL = /\b(?:ba)?sh\s+-i\s*>&?\s*\/dev\/tcp\/|\bnc\b[^\n]*\s-e\s+\/bin\/(?:ba)?sh/;
+    var DESTRUCTIVE_LIST = /\b(?:block(?:s|ed|list)?|den(?:y|ied|ylist)|forbid(?:s|den)?|disallow(?:s|ed)?|dangerous|prohibited)(?![a-z])[^"'`\n;&|]*(["'`])((?:(?!\1).)*)$/i;
+    var SEARCH_ARGUMENT = /\b(?:grep|egrep|rg)\b[^"'\n;&|]*(["'])((?:(?!\1).)*)$/;
+    var RUNS_ITS_TEXT = /\b(?:eval|(?:ba|z|da|k)?sh\s+-\w*c)\b|\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b/;
+    function destructiveSeverity(line) {
+      let worst;
+      for (const match of line.matchAll(new RegExp(DESTRUCTIVE.source, `${DESTRUCTIVE.flags.replace("g", "")}g`))) {
+        const before = line.slice(0, match.index);
+        const named = [DESTRUCTIVE_LIST.exec(before.replace(/_/g, " ")), SEARCH_ARGUMENT.exec(before)].find((found) => {
+          if (!found)
+            return false;
+          const quoteAt = before.length - found[2].length - 1;
+          return before.slice(0, quoteAt).split(found[1]).length % 2 === 1;
+        });
+        if (named && !RUNS_ITS_TEXT.test(line) && !(named[1] === '"' && /\$\(|`/.test(named[2])))
+          continue;
+        const second = /\/dev\/(?:sd[b-z]|vd[b-z]|xvd[b-z]|disk[1-9]|nvme[1-9])/.test(match[0] + line.slice((match.index ?? 0) + match[0].length));
+        if (second && /^dd\b/.test(match[0]) && /\bif=\S+\.(?:iso|img)\b/.test(line)) {
+          worst = "high";
+          continue;
+        }
+        if (second && /^mkfs/.test(match[0])) {
+          worst = "high";
+          continue;
+        }
+        return "critical";
+      }
+      return worst;
+    }
     var DESTRUCTIVE = /\brm\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\s+|-[a-zA-Z]+\s+-[a-zA-Z]+\s+|--recursive\s+|--force\s+)+(?:--no-preserve-root\s+)?(?:~\/?|\/\*?|\$HOME\/?|"\$HOME"\/?|\/(?:home|root|etc|usr|var)\/?)(?=\s|$|;|&|\||`|'|"|\))|--no-preserve-root\b|\bmkfs(?:\.\w+)?\s+\/dev\/|\bdd\s+[^\n]*\bof=\/dev\/(?:sd|nvme|hd|disk|xvd)|:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/;
     var POWERSHELL_DOWNLOAD_EXEC = /\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)\b[^|\n]*\|\s*(?:iex|invoke-expression)\b|\b(?:iex|invoke-expression)\s*\(*\s*(?:new-object\s+(?:system\.)?net\.webclient|iwr\b|irm\b|invoke-webrequest\b|invoke-restmethod\b)/i;
     var SUDOERS_NOPASSWD_ALL = /NOPASSWD\s*:\s*ALL\b[^\n]*(?:\btee\b|>>?\s*\/etc\/sudoers|\/etc\/sudoers)|(?:\btee\b|>>?)[^\n]*\/etc\/sudoers[^\n]*NOPASSWD\s*:\s*ALL\b|\becho\b[^\n]*NOPASSWD\s*:\s*ALL\b[^\n]*\|/;
@@ -66832,7 +66873,7 @@ var require_codeThreats = __commonJS({
       if (!source || facts.networkCalls.length === 0)
         return void 0;
       const linked = (0, taint_1.linkedNetworkCalls)(root, [...facts.credentialSources.map((item) => item.node), facts.envDump?.node], facts.networkCalls.map((call) => call.node));
-      const sink = facts.networkCalls.find((call) => linked.has(call.node.id));
+      const sink = facts.networkCalls.find((call) => linked.has(call.node.id) && !staysOnMachine(call.node.text));
       if (sink) {
         return {
           ruleId: "sec_credential_exfiltration",
@@ -67177,10 +67218,11 @@ var require_codeThreats = __commonJS({
       const persistence = persistenceThreat(line, threats.some((threat) => threat.ruleId === "sec_remote_code_execution"));
       if (persistence)
         threats.push({ ...persistence, line: lineNumber, column: 1 });
-      if (DESTRUCTIVE.test(line)) {
+      const destructive = destructiveSeverity(line);
+      if (destructive) {
         threats.push({
           ruleId: "sec_destructive_command",
-          severity: "critical",
+          severity: destructive,
           line: lineNumber,
           column: 1,
           source: "a destructive command",
@@ -67641,6 +67683,14 @@ var require_codeThreats = __commonJS({
         tree.delete();
       }
     }
+    function staysOnMachine(call) {
+      const local = /^(?:127\.\d+\.\d+\.\d+|localhost|\[::1\])$/i;
+      const hosts = [
+        ...Array.from(call.matchAll(/\b(?:https?|wss?):\/\/([^\s/"'`?#:]+|\[::1\])/gi), (match) => match[1]),
+        ...Array.from(call.matchAll(/\bhost(?:name)?\s*:\s*["'`]([^"'`]+)["'`]/gi), (match) => match[1])
+      ];
+      return hosts.length > 0 && hosts.every((host) => local.test(host));
+    }
     var CROSS_FILE_MAX_FILES = 200;
     var CROSS_FILE_MAX_BYTES = 2e5;
     function importedModules(content) {
@@ -67701,7 +67751,7 @@ var require_codeThreats = __commonJS({
           continue;
         const imports = importedModules(target.content);
         const functions = others.filter((provider2) => imports.has(moduleNameOf(provider2.path))).flatMap((provider2) => provider2.summary.functions);
-        const constants3 = others.flatMap((provider2) => provider2.summary.constants).filter((constant2) => /^(?:\/|~|\$\{?HOME\b|[A-Za-z]:[\\/])/.test(constant2));
+        const constants3 = others.flatMap((provider2) => provider2.summary.constants).filter((constant2) => /^(?:\/(?:tmp|var|home|Users|root|etc|dev|opt|private|usr|mnt|run|srv|data|Library)\/|~|\$\{?HOME\b|[A-Za-z]:[\\/])/.test(constant2));
         const finding = linkedInTarget(target, functions, constants3);
         if (!finding)
           continue;
@@ -67748,7 +67798,7 @@ var require_codeThreats = __commonJS({
         for (const via of [...functions, ...constants3]) {
           const seed = functions.includes(via) ? { functions: [via] } : { constants: [via] };
           const linked = (0, taint_1.linkedNetworkCalls)(tree.rootNode, [], facts.networkCalls.map((call) => call.node), seed);
-          const sink = facts.networkCalls.find((call) => linked.has(call.node.id));
+          const sink = facts.networkCalls.find((call) => linked.has(call.node.id) && !staysOnMachine(call.node.text));
           if (sink)
             return { ...position(sink.node), sink: sink.callee, via: functions.includes(via) ? `${via}()` : via };
         }

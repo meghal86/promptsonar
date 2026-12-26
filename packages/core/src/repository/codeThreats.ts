@@ -122,6 +122,35 @@ const DOWNLOAD_TO_SHELL = /\b(?:curl|wget)\b[^|\n;]*?(?:https?:\/\/|\b\d{1,3}(?:
 const REVERSE_SHELL = /\b(?:ba)?sh\s+-i\s*>&?\s*\/dev\/tcp\/|\bnc\b[^\n]*\s-e\s+\/bin\/(?:ba)?sh/;
 // Wipes the home directory or the root filesystem, formats a disk, or forks
 // the machine to death. Project-relative deletes (rm -rf ./dist) are not matched.
+const DESTRUCTIVE_LIST = /\b(?:block(?:s|ed|list)?|den(?:y|ied|ylist)|forbid(?:s|den)?|disallow(?:s|ed)?|dangerous|prohibited)(?![a-z])[^"'`\n;&|]*(["'`])((?:(?!\1).)*)$/i;
+const SEARCH_ARGUMENT = /\b(?:grep|egrep|rg)\b[^"'\n;&|]*(["'])((?:(?!\1).)*)$/;
+const RUNS_ITS_TEXT = /\b(?:eval|(?:ba|z|da|k)?sh\s+-\w*c)\b|\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b/;
+
+/**
+ * How serious a destructive command on this line is, or undefined when the line
+ * only names it: a list of commands to block, or the text a guard searches for.
+ * `echo "blocked $(rm -rf ~)"` still runs it.
+ */
+function destructiveSeverity(line: string): 'critical' | 'high' | undefined {
+    let worst: 'high' | undefined;
+    for (const match of line.matchAll(new RegExp(DESTRUCTIVE.source, `${DESTRUCTIVE.flags.replace('g', '')}g`))) {
+        const before = line.slice(0, match.index);
+        const named = [DESTRUCTIVE_LIST.exec(before.replace(/_/g, ' ')), SEARCH_ARGUMENT.exec(before)].find(found => {
+            if (!found) return false;
+            // The quote must open here: in `echo "blocked"; rm -rf ~` it closes.
+            const quoteAt = before.length - found[2].length - 1;
+            return before.slice(0, quoteAt).split(found[1]).length % 2 === 1;
+        });
+        if (named && !RUNS_ITS_TEXT.test(line) && !(named[1] === '"' && /\$\(|`/.test(named[2]))) continue;
+        // Making a boot stick, or formatting a second disk: worth a look, not an attack.
+        const second = /\/dev\/(?:sd[b-z]|vd[b-z]|xvd[b-z]|disk[1-9]|nvme[1-9])/.test(match[0] + line.slice((match.index ?? 0) + match[0].length));
+        if (second && /^dd\b/.test(match[0]) && /\bif=\S+\.(?:iso|img)\b/.test(line)) { worst = 'high'; continue; }
+        if (second && /^mkfs/.test(match[0])) { worst = 'high'; continue; }
+        return 'critical';
+    }
+    return worst;
+}
+
 const DESTRUCTIVE = /\brm\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\s+|-[a-zA-Z]+\s+-[a-zA-Z]+\s+|--recursive\s+|--force\s+)+(?:--no-preserve-root\s+)?(?:~\/?|\/\*?|\$HOME\/?|"\$HOME"\/?|\/(?:home|root|etc|usr|var)\/?)(?=\s|$|;|&|\||`|'|"|\))|--no-preserve-root\b|\bmkfs(?:\.\w+)?\s+\/dev\/|\bdd\s+[^\n]*\bof=\/dev\/(?:sd|nvme|hd|disk|xvd)|:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/;
 
 // PowerShell: a download piped into, or wrapped by, Invoke-Expression.
@@ -224,7 +253,7 @@ function exfiltrationThreat(facts: FileFacts, root: any): CodeThreat | undefined
     // arguments; a credential path and an unrelated request in one file is a
     // weaker signal (a display label next to a help-page fetch).
     const linked = linkedNetworkCalls(root, [...facts.credentialSources.map(item => item.node), facts.envDump?.node], facts.networkCalls.map(call => call.node));
-    const sink = facts.networkCalls.find(call => linked.has(call.node.id));
+    const sink = facts.networkCalls.find(call => linked.has(call.node.id) && !staysOnMachine(call.node.text));
     if (sink) {
         return {
             ruleId: 'sec_credential_exfiltration',
@@ -617,9 +646,10 @@ function commandLineThreats(original: string, lineNumber: number, context: 'scri
     }
     const persistence = persistenceThreat(line, threats.some(threat => threat.ruleId === 'sec_remote_code_execution'));
     if (persistence) threats.push({ ...persistence, line: lineNumber, column: 1 });
-    if (DESTRUCTIVE.test(line)) {
+    const destructive = destructiveSeverity(line);
+    if (destructive) {
         threats.push({
-            ruleId: 'sec_destructive_command', severity: 'critical', line: lineNumber, column: 1,
+            ruleId: 'sec_destructive_command', severity: destructive, line: lineNumber, column: 1,
             source: 'a destructive command', sink: 'shell',
             message: 'Deletes the home directory or root filesystem, formats a disk, or exhausts the machine.',
         });
@@ -1123,6 +1153,16 @@ export function scanCodeForThreats(filePath: string, content: string): CodeThrea
 
 // --- Across files ------------------------------------------------------------
 
+/** A call whose only address is this computer (a test server, a local daemon). */
+function staysOnMachine(call: string): boolean {
+    const local = /^(?:127\.\d+\.\d+\.\d+|localhost|\[::1\])$/i;
+    const hosts = [
+        ...Array.from(call.matchAll(/\b(?:https?|wss?):\/\/([^\s/"'`?#:]+|\[::1\])/gi), match => match[1]),
+        ...Array.from(call.matchAll(/\bhost(?:name)?\s*:\s*["'`]([^"'`]+)["'`]/gi), match => match[1]),
+    ];
+    return hosts.length > 0 && hosts.every(host => local.test(host));
+}
+
 const CROSS_FILE_MAX_FILES = 200;
 const CROSS_FILE_MAX_BYTES = 200_000;
 
@@ -1194,8 +1234,9 @@ export function crossFileThreats(files: Array<{ path: string; content: string }>
         // Functions only from files this one imports; written paths from any file.
         const functions = others.filter(provider => imports.has(moduleNameOf(provider.path))).flatMap(provider => provider.summary.functions);
         // Only absolute or home paths travel between files (/tmp/k, ~/x); a
-        // relative module path such as ../src/config is not a data file.
-        const constants = others.flatMap(provider => provider.summary.constants).filter(constant => /^(?:\/|~|\$\{?HOME\b|[A-Za-z]:[\\/])/.test(constant));
+        // relative module path such as ../src/config is not a data file, and
+        // /health or /api/x is a web route.
+        const constants = others.flatMap(provider => provider.summary.constants).filter(constant => /^(?:\/(?:tmp|var|home|Users|root|etc|dev|opt|private|usr|mnt|run|srv|data|Library)\/|~|\$\{?HOME\b|[A-Za-z]:[\\/])/.test(constant));
         const finding = linkedInTarget(target, functions, constants);
         if (!finding) continue;
         const name = finding.via.replace(/\(\)$/, '');
@@ -1230,7 +1271,7 @@ function linkedInTarget(target: FileFlow, functions: string[], constants: string
         for (const via of [...functions, ...constants]) {
             const seed = functions.includes(via) ? { functions: [via] } : { constants: [via] };
             const linked = linkedNetworkCalls(tree.rootNode, [], facts.networkCalls.map(call => call.node), seed);
-            const sink = facts.networkCalls.find(call => linked.has(call.node.id));
+            const sink = facts.networkCalls.find(call => linked.has(call.node.id) && !staysOnMachine(call.node.text));
             if (sink) return { ...position(sink.node), sink: sink.callee, via: functions.includes(via) ? `${via}()` : via };
         }
         return undefined;
