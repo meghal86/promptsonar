@@ -1,6 +1,6 @@
 {
     "name": "@promptsonar/cli",
-    "version": "1.6.1",
+    "version": "1.6.2",
     "description": "Static security scanner for MCP configs, agent instructions and prompts. Local, zero LLM calls. CLI.",
     "bin": {
         "promptsonar": "dist/cli.js"
@@ -52,7 +52,7 @@
     },
     "license": "MIT",
     "dependencies": {
-        "@promptsonar/core": "^1.6.1",
+        "@promptsonar/core": "^1.6.2",
         "chalk": "^4.1.2",
         "commander": "^12.0.0",
         "fast-glob": "^3.3.2",

@@ -9,7 +9,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const card = decodeXray((await params).code);
   if (!card) return { title: "Card not found" };
   const title = xrayHeadline(card);
-  const description = "See what the skills your AI agent has installed add up to. Runs on your machine: npx agent-xray";
+  const description = "See what the skills your AI agent has installed add up to. Runs on your machine: npx xray-my-agent";
   return {
     title: { absolute: title },
     description,

@@ -11,6 +11,7 @@
         "lint": "eslint 'packages/*/src/**/*.ts' 'action/src/**/*.ts'",
         "clean": "rimraf packages/*/dist action/dist",
         "adoption:metrics": "node scripts/capture-adoption-metrics.js",
+        "publish:npm": "node scripts/publish-npm.js",
         "release:hygiene": "node scripts/check-release-hygiene.js",
         "smoke:features": "npm run build --workspace packages/core && npm run build --workspace packages/cli && node scripts/run-feature-smoke.js",
         "benchmark:mcp": "npm run build --workspace packages/core && npm run build --workspace packages/cli && node scripts/run-mcp-benchmark.js"
@@ -37,6 +38,6 @@
         "sharp": "^0.35.6",
         "fast-xml-parser": "^5.12.1"
     },
-    "version": "1.6.1",
+    "version": "1.6.2",
     "license": "MIT"
 }

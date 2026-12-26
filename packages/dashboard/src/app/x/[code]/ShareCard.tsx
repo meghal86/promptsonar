@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-const COMMAND = "npx agent-xray";
+const COMMAND = "npx xray-my-agent";
 const button = "rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-100 transition hover:border-slate-400";
 
 export function ShareCard({ code, headline }: { code: string; headline: string }) {

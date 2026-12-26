@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.2
+
+Same as 1.6.1.
+
 ## 1.6.1
 
 - **Warnings now appear on their own.** The extension starts with VS Code.

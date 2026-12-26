@@ -4,12 +4,18 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
+## 1.6.2 — 2026-12-26
+
+- **`npx xray-my-agent`**: the agent X-ray under a name of its own. npm refuses
+  `agent-xray` as too similar to another package, so texts that mentioned it
+  now use this one. Nothing else changed.
+
 ## 1.6.1 — 2026-12-26
 
 The agent X-ray, far fewer false alarms from `audit-skills`, and skills that
 hide code where the scanner did not look.
 
-- **`npx agent-xray`** (also `promptsonar xray`, and what `promptsonar` does with
+- **The agent X-ray** (`promptsonar xray`, and what `promptsonar` does with
   no command): what the skills your agent has installed add up to, with a card
   to share. Runs locally; the link holds only counts.
 - **`audit-skills` and the guard judge harm, not capability.** Rules that only

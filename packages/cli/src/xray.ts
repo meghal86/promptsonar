@@ -120,7 +120,7 @@ export function formatXrayCard(result: XrayResult): string {
     const lines = ['', chalk.bold.cyan('  YOUR AI AGENT, X-RAYED'), ''];
     if (n.skills === 0) {
         lines.push('  No agent skills installed.', chalk.dim('  Looked for Claude Code, Codex, Gemini, Cursor, Copilot, OpenCode, OpenClaw and Hermes skills.'), '',
-            `  To see what a skill does before you install it: ${chalk.cyan('npx agent-xray <folder>')}`, '');
+            `  To see what a skill does before you install it: ${chalk.cyan('npx xray-my-agent <folder>')}`, '');
         return lines.join('\n');
     }
     const book = bookComparison(n.words);

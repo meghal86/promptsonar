@@ -1,9 +1,9 @@
-# agent-xray
+# xray-my-agent
 
 **What have you told your AI agent to do?**
 
 ```bash
-npx agent-xray
+npx xray-my-agent
 ```
 
 ```text
@@ -31,7 +31,7 @@ up, checks them for known-bad patterns, and gives you a card to share.
   only the counts: no skill names, no findings.
 - **Works with** Claude Code, Codex, Gemini, Cursor, Copilot, OpenCode, OpenClaw
   and Hermes skills.
-- **Check one before installing it:** `npx agent-xray ./downloaded-skill`
+- **Check one before installing it:** `npx xray-my-agent ./downloaded-skill`
 
 "Can run commands" means the skill brings code or shell commands, or asks for a
 shell. "Go online" and "mention" are found by searching its text and code. None of

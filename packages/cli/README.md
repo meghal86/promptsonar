@@ -4,7 +4,7 @@ Check AI agent skills, MCP configs, agent instructions and prompts for credentia
 
 ```bash
 # What do your agent's skills add up to? Get a card to share
-npx agent-xray
+npx xray-my-agent
 
 # Check every agent skill installed on this machine
 npx @promptsonar/cli audit-skills

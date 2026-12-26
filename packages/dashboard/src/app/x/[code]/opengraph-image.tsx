@@ -53,7 +53,7 @@ export default async function Image({ params }: { params: Promise<{ code: string
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "2px solid #1e293b", paddingTop: 24, fontSize: 28 }}>
           <span style={{ color: "#94a3b8" }}>What does yours add up to?</span>
-          <span style={{ background: "#5eead4", color: "#0b1120", borderRadius: 12, padding: "10px 22px", fontWeight: 700 }}>npx agent-xray</span>
+          <span style={{ background: "#5eead4", color: "#0b1120", borderRadius: 12, padding: "10px 22px", fontWeight: 700 }}>npx xray-my-agent</span>
         </div>
       </div>
     ),
