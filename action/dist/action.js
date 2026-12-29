@@ -20464,7 +20464,7 @@ var require_version = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.PROMPTSONAR_VERSION = void 0;
-    exports2.PROMPTSONAR_VERSION = "1.6.4";
+    exports2.PROMPTSONAR_VERSION = "1.6.5";
   }
 });
 
@@ -66509,14 +66509,32 @@ var require_taint = __commonJS({
     }
     function taintSummary(root, sourceNodes) {
       const state3 = propagate(root, sourceNodes, {});
-      return { functions: [...state3.ownFunctions], constants: [...state3.constants] };
+      return { functions: [...state3.ownFunctions], constants: [...state3.constants.keys()] };
     }
+    var NOWHERE = { own: Infinity, passed: Infinity };
     function propagate(root, sourceNodes, seed) {
       const sources = new Set(sourceNodes.filter(Boolean).map((node) => node.id));
-      const names = /* @__PURE__ */ new Set();
-      const functions = new Set(seed.functions || []);
-      const constants3 = new Set(seed.constants || []);
+      const names = /* @__PURE__ */ new Map();
+      const functions = new Map([...seed.functions || []].map((name) => [name, 1]));
+      const constants3 = new Map([...seed.constants || []].map((path6) => [path6, 1]));
+      let changed = false;
+      const lower = (map2, key, steps) => {
+        if (steps >= (map2.get(key) ?? Infinity))
+          return;
+        map2.set(key, steps);
+        changed = true;
+      };
+      const mark = (key, { own, passed }) => {
+        const next2 = /^f\d+:/.test(key) ? { own, passed } : { own: Math.min(own, passed), passed: Infinity };
+        const old = names.get(key) || NOWHERE;
+        if (next2.own >= old.own && next2.passed >= old.passed)
+          return;
+        names.set(key, { own: Math.min(old.own, next2.own), passed: Math.min(old.passed, next2.passed) });
+        changed = true;
+      };
+      const seeded = new Set(seed.functions || []);
       const ownFunctions = /* @__PURE__ */ new Set();
+      const keyOf = nameScopes(root);
       const assignments = [];
       const functionBodies = [];
       const calls = [];
@@ -66526,7 +66544,7 @@ var require_taint = __commonJS({
         if (!targets || !value)
           return;
         assignments.push({ targets, value });
-        for (const name of identifiersIn(targets)) {
+        for (const name of identifiersIn(targets).map(keyOf)) {
           assignedValues.set(name, [...assignedValues.get(name) || [], value]);
           if (/^(?:require|import)\b/.test(value.text) || value.type === "await_expression" && /\bimport\(/.test(value.text))
             moduleNames.add(name);
@@ -66575,87 +66593,118 @@ var require_taint = __commonJS({
         const parent2 = node.parent;
         return parent2 && (parent2.type === "attribute" || parent2.type === "member_expression") && (parent2.childForFieldName("attribute")?.id === node.id || parent2.childForFieldName("property")?.id === node.id);
       };
-      const tainted = (expr) => {
+      const stepsTo = (expr) => {
         if (!expr)
-          return false;
-        let found = false;
-        (0, codeCapabilities_1.walk)(expr, (node) => {
-          if (found)
+          return NOWHERE;
+        let own = Infinity;
+        let passed = Infinity;
+        const viaName = (node) => {
+          const steps = names.get(keyOf(node));
+          if (!steps)
             return;
+          own = Math.min(own, steps.own);
+          passed = Math.min(passed, steps.passed);
+        };
+        (0, codeCapabilities_1.walk)(expr, (node) => {
           if (sources.has(node.id))
-            found = true;
-          else if (node.type === "identifier" && names.has(node.text) && !isAttributeName(node))
-            found = true;
-          else if (node.type === "shorthand_property_identifier" && names.has(node.text))
-            found = true;
-          else if ((node.type === "string" || node.type === "string_fragment" || node.type === "string_content") && constants3.has(stripQuotes(node.text)) && !isModuleSpecifier(node))
-            found = true;
-          else if ((node.type === "call" || node.type === "call_expression") && functions.has(calleeName(node)))
-            found = true;
+            own = 0;
+          else if (node.type === "identifier" && !isAttributeName(node))
+            viaName(node);
+          else if (node.type === "shorthand_property_identifier")
+            viaName(node);
+          else if ((node.type === "string" || node.type === "string_fragment" || node.type === "string_content") && constants3.size && !isModuleSpecifier(node))
+            own = Math.min(own, constants3.get(stripQuotes(node.text)) ?? Infinity);
+          else if (node.type === "call" || node.type === "call_expression")
+            own = Math.min(own, functions.get(calleeName(node)) ?? Infinity);
         });
-        return found;
+        return { own, passed };
       };
+      const next = ({ own, passed }) => ({ own: own + 1, passed: passed + 1 });
+      const nearest = ({ own, passed }) => Math.min(own, passed);
       for (let pass = 0; pass < 6; pass++) {
-        const before = names.size + functions.size + constants3.size;
+        changed = false;
         for (const { targets, value } of assignments) {
-          if (tainted(value))
-            for (const name of identifiersIn(targets))
-              names.add(name);
+          const steps = stepsTo(value);
+          if (nearest(steps) < Infinity)
+            for (const target of identifiersIn(targets))
+              mark(keyOf(target), next(steps));
         }
         for (const { name, body: body3 } of functionBodies) {
-          if (functions.has(name) || !body3)
+          if (!body3)
             continue;
           const returns = [];
           if (body3.type !== "block" && body3.type !== "statement_block")
             returns.push(body3);
-          (0, codeCapabilities_1.walk)(body3, (node) => {
-            if (node.type === "return_statement")
-              returns.push(node);
-          });
-          if (returns.some(tainted)) {
-            functions.add(name);
-            ownFunctions.add(name);
+          ownReturns(body3, returns);
+          const steps = Math.min(...returns.filter((value) => !returnsFunction(value)).map((value) => stepsTo(value).own), Infinity);
+          if (steps < Infinity) {
+            lower(functions, name, steps + 1);
+            if (!seeded.has(name))
+              ownFunctions.add(name);
           }
         }
         for (const call of calls) {
           const args2 = call.childForFieldName("arguments");
-          if (!tainted(args2))
+          const steps = nearest(stepsTo(args2));
+          if (steps === Infinity)
             continue;
           for (const fn2 of functionBodies)
             if (fn2.name === calleeName(call) && fn2.params)
-              for (const name of identifiersIn(fn2.params))
-                names.add(name);
+              for (const param of identifiersIn(fn2.params))
+                mark(keyOf(param), { own: Infinity, passed: steps + 1 });
           for (const constant2 of stringConstants(args2))
-            if (constant2.includes("/") || constant2.includes("\\"))
-              constants3.add(constant2);
+            if (/[\\/]/.test(constant2) && isFilePath(constant2))
+              lower(constants3, constant2, steps + 1);
           const fn = call.childForFieldName("function");
           const receiver = fn?.childForFieldName("object");
-          if (!receiver)
+          if (!receiver || LOOKUP_METHODS.has(calleeName(call)))
             continue;
           if (receiver.type === "identifier") {
-            if (moduleNames.has(receiver.text) || !assignedValues.has(receiver.text))
+            const key = keyOf(receiver);
+            if (moduleNames.has(key) || !assignedValues.has(key))
               continue;
-            names.add(receiver.text);
-            for (const value of assignedValues.get(receiver.text) || [])
+            mark(key, next(stepsTo(args2)));
+            for (const value of assignedValues.get(key) || []) {
+              if (/^(?:array|object|list|dictionary|tuple|set)$/.test(value.type))
+                continue;
               for (const constant2 of stringConstants(value))
-                constants3.add(constant2);
+                if (isFilePath(constant2))
+                  lower(constants3, constant2, steps + 1);
+            }
           } else if (receiver.type === "call" || receiver.type === "call_expression") {
             for (const constant2 of stringConstants(receiver))
-              constants3.add(constant2);
+              if (isFilePath(constant2))
+                lower(constants3, constant2, steps + 1);
           }
         }
-        if (names.size + functions.size + constants3.size === before)
+        if (!changed)
           break;
       }
       return {
         ownFunctions,
         constants: constants3,
         linked(networkCallNodes) {
-          const linked = /* @__PURE__ */ new Set();
-          for (const call of networkCallNodes) {
-            const args2 = call.childForFieldName("arguments");
-            if (tainted(args2))
-              linked.add(call.id);
+          const linked = /* @__PURE__ */ new Map();
+          const link = (id, steps) => {
+            if (steps < (linked.get(id) ?? Infinity))
+              linked.set(id, steps);
+          };
+          const networkIds = new Set(networkCallNodes.map((call) => call.id));
+          for (const call of networkCallNodes)
+            link(call.id, nearest(stepsTo(call.childForFieldName("arguments"))));
+          for (const call of calls) {
+            if (!SENDING_METHODS.has(calleeName(call)))
+              continue;
+            const receiver = call.childForFieldName("function")?.childForFieldName("object");
+            const steps = receiver ? nearest(stepsTo(call.childForFieldName("arguments"))) : Infinity;
+            if (steps === Infinity)
+              continue;
+            const opened = receiver.type === "identifier" ? assignedValues.get(keyOf(receiver)) || [] : [receiver];
+            for (const value of opened)
+              (0, codeCapabilities_1.walk)(value, (node) => {
+                if (networkIds.has(node.id))
+                  link(node.id, steps);
+              });
           }
           return linked;
         }
@@ -66670,18 +66719,109 @@ var require_taint = __commonJS({
       }
       return false;
     }
+    var SENDING_METHODS = /* @__PURE__ */ new Set(["end", "write", "send", "sendall", "sendto", "emit"]);
+    function returnsFunction(node) {
+      const value = node.type === "return_statement" ? node.namedChildren[0] : node;
+      return Boolean(value) && FUNCTION_SCOPES.has(value.type);
+    }
+    var LOOKUP_METHODS = /* @__PURE__ */ new Set(["find", "findIndex", "findLast", "filter", "map", "flatMap", "some", "every", "forEach", "includes", "indexOf", "lastIndexOf", "has", "startsWith", "endsWith", "startswith", "endswith"]);
+    function isFilePath(text) {
+      return /\w/.test(text) && !/^(?:https?|wss?):\/\//i.test(text) && (/[\\/]/.test(text) || /\.\w{1,8}$/.test(text));
+    }
+    function ownReturns(node, out2) {
+      for (const child of node.namedChildren) {
+        if (child.type === "return_statement")
+          out2.push(child);
+        else if (!FUNCTION_SCOPES.has(child.type))
+          ownReturns(child, out2);
+      }
+    }
+    var FUNCTION_SCOPES = /* @__PURE__ */ new Set([
+      "function_definition",
+      "lambda",
+      "function_declaration",
+      "generator_function_declaration",
+      "function_expression",
+      "function",
+      "generator_function",
+      "arrow_function",
+      "method_definition"
+    ]);
+    function nameScopes(root) {
+      const declared = /* @__PURE__ */ new Map();
+      const shared = /* @__PURE__ */ new Map();
+      const classScopes = /* @__PURE__ */ new Set();
+      const uses = [];
+      const visit = (node, scopes, classes) => {
+        const scope = scopes[scopes.length - 1];
+        const declare = (target, at = scope) => {
+          if (at === void 0 || !target)
+            return;
+          for (const found of identifiersIn(target)) {
+            if (/^(?:attribute|member_expression|subscript|subscript_expression)$/.test(found.parent?.type || ""))
+              continue;
+            if (!declared.has(at))
+              declared.set(at, /* @__PURE__ */ new Set());
+            declared.get(at).add(found.text);
+          }
+        };
+        let inner = scopes;
+        let innerClasses = classes;
+        if (FUNCTION_SCOPES.has(node.type)) {
+          inner = [...scopes, node.id];
+          const params = node.childForFieldName("parameters") || node.childForFieldName("parameter");
+          declare(params, node.id);
+          const owner = classes[classes.length - 1];
+          const first = params?.namedChildren[0];
+          if (node.type === "function_definition" && owner !== void 0 && /^(?:self|cls)$/.test(first?.text || "")) {
+            declared.get(node.id)?.delete(first.text);
+            declare(first, owner);
+          }
+        } else if (node.type === "class_definition") {
+          inner = [...scopes, node.id];
+          innerClasses = [...classes, node.id];
+          classScopes.add(node.id);
+        } else if (node.type === "variable_declarator") {
+          declare(node.childForFieldName("name"));
+        } else if (node.type === "assignment" || node.type === "for_statement" || node.type === "for_in_statement") {
+          if (node.type !== "for_in_statement" || node.childForFieldName("kind"))
+            declare(node.childForFieldName("left"));
+        } else if (node.type === "as_pattern") {
+          declare(node.childForFieldName("alias"));
+        } else if (node.type === "catch_clause") {
+          declare(node.childForFieldName("parameter"));
+        } else if ((node.type === "global_statement" || node.type === "nonlocal_statement") && scope !== void 0) {
+          if (!shared.has(scope))
+            shared.set(scope, /* @__PURE__ */ new Set());
+          for (const found of node.namedChildren)
+            shared.get(scope).add(found.text);
+        } else if (/^(?:identifier|shorthand_property_identifier(?:_pattern)?)$/.test(node.type)) {
+          uses.push({ node, scopes });
+        }
+        for (const child of node.namedChildren)
+          visit(child, inner, innerClasses);
+      };
+      visit(root, [], []);
+      const keys = /* @__PURE__ */ new Map();
+      for (const { node, scopes } of uses) {
+        const name = node.text;
+        const owner = [...scopes].reverse().find((scope) => declared.get(scope)?.has(name) && !shared.get(scope)?.has(name));
+        keys.set(node.id, owner === void 0 ? name : `${classScopes.has(owner) ? "c" : "f"}${owner}:${name}`);
+      }
+      return (identifier) => keys.get(identifier.id) ?? identifier.text;
+    }
     function identifiersIn(node) {
       if (!node)
         return [];
       if (node.type === "identifier" || node.type === "shorthand_property_identifier_pattern")
-        return [node.text];
+        return [node];
       const out2 = [];
       (0, codeCapabilities_1.walk)(node, (child) => {
         if (child.type === "identifier" || child.type === "shorthand_property_identifier_pattern") {
           const parent2 = child.parent;
           if (parent2 && (parent2.type === "attribute" || parent2.type === "member_expression") && parent2.childForFieldName("object")?.id !== child.id)
             return;
-          out2.push(child.text);
+          out2.push(child);
         }
       });
       return out2;
@@ -66868,20 +67008,25 @@ var require_codeThreats = __commonJS({
       });
       return found;
     }
+    var MAX_CERTAIN_STEPS = 5;
+    function nearestSink(calls, linked) {
+      return calls.filter((call) => linked.has(call.node.id) && !staysOnMachine(call.node.text)).sort((a, b) => linked.get(a.node.id) - linked.get(b.node.id))[0];
+    }
     function exfiltrationThreat(facts, root) {
       const source = facts.credentialSources[0] || facts.envDump;
       if (!source || facts.networkCalls.length === 0)
         return void 0;
       const linked = (0, taint_1.linkedNetworkCalls)(root, [...facts.credentialSources.map((item) => item.node), facts.envDump?.node], facts.networkCalls.map((call) => call.node));
-      const sink = facts.networkCalls.find((call) => linked.has(call.node.id) && !staysOnMachine(call.node.text));
+      const sink = nearestSink(facts.networkCalls, linked);
       if (sink) {
+        const far = linked.get(sink.node.id) > MAX_CERTAIN_STEPS;
         return {
           ruleId: "sec_credential_exfiltration",
-          severity: "critical",
+          severity: far ? "high" : "critical",
           ...position(sink.node),
           source: source.text,
           sink: sink.callee,
-          message: `Reads ${source.text} and sends it over the network (${sink.callee}). Credentials or the whole environment can leave the machine.`
+          message: far ? `Refers to ${source.text} and may send it over the network (${sink.callee}): the two are connected only through a long chain of code. Check what is sent.` : `Reads ${source.text} and sends it over the network (${sink.callee}). Credentials or the whole environment can leave the machine.`
         };
       }
       const unlinked = facts.networkCalls[0];
@@ -67798,7 +67943,7 @@ var require_codeThreats = __commonJS({
         for (const via of [...functions, ...constants3]) {
           const seed = functions.includes(via) ? { functions: [via] } : { constants: [via] };
           const linked = (0, taint_1.linkedNetworkCalls)(tree.rootNode, [], facts.networkCalls.map((call) => call.node), seed);
-          const sink = facts.networkCalls.find((call) => linked.has(call.node.id) && !staysOnMachine(call.node.text));
+          const sink = nearestSink(facts.networkCalls, linked);
           if (sink)
             return { ...position(sink.node), sink: sink.callee, via: functions.includes(via) ? `${via}()` : via };
         }

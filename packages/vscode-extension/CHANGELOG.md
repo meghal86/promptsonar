@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.5
+
+Fewer false alarms in large bundled JavaScript files.
+
 ## 1.6.4
 
 Fewer false alarms: quoted attack phrases, lists of commands to block, and requests

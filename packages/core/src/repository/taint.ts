@@ -23,23 +23,47 @@ export interface TaintSummary {
     constants: string[];
 }
 
-export function linkedNetworkCalls(root: any, sourceNodes: any[], networkCallNodes: any[], seed: TaintSeed = {}): Set<number> {
+/** The network calls a credential reaches, and in how many steps (assignment, argument, return value). */
+export function linkedNetworkCalls(root: any, sourceNodes: any[], networkCallNodes: any[], seed: TaintSeed = {}): Map<number, number> {
     return propagate(root, sourceNodes, seed).linked(networkCallNodes);
 }
 
 /** What another file can pick up from this one: credential-returning functions and written paths. */
 export function taintSummary(root: any, sourceNodes: any[]): TaintSummary {
     const state = propagate(root, sourceNodes, {});
-    return { functions: [...state.ownFunctions], constants: [...state.constants] };
+    return { functions: [...state.ownFunctions], constants: [...state.constants.keys()] };
 }
+
+interface Steps { own: number; passed: number }
+const NOWHERE: Steps = { own: Infinity, passed: Infinity };
 
 function propagate(root: any, sourceNodes: any[], seed: TaintSeed) {
     const sources = new Set(sourceNodes.filter(Boolean).map(node => node.id));
-    const names = new Set<string>();
-    const functions = new Set<string>(seed.functions || []);
-    const constants = new Set<string>(seed.constants || []);
+    // How many steps away from the credential each thing is, on two tracks.
+    // own: it holds one. passed: only when the caller passed one in, so a
+    // function that hands it back (jsonResponse(data)) is not itself a source;
+    // the call that passed it is already linked through its argument.
+    const names = new Map<string, Steps>();
+    const functions = new Map<string, number>([...(seed.functions || [])].map((name): [string, number] => [name, 1]));
+    const constants = new Map<string, number>([...(seed.constants || [])].map((path): [string, number] => [path, 1]));
+    let changed = false;
+    const lower = (map: Map<string, number>, key: string, steps: number) => {
+        if (steps >= (map.get(key) ?? Infinity)) return;
+        map.set(key, steps);
+        changed = true;
+    };
+    const mark = (key: string, { own, passed }: Steps) => {
+        // What outlives the call (a file-level name, a field on self) is there for everyone.
+        const next = /^f\d+:/.test(key) ? { own, passed } : { own: Math.min(own, passed), passed: Infinity };
+        const old = names.get(key) || NOWHERE;
+        if (next.own >= old.own && next.passed >= old.passed) return;
+        names.set(key, { own: Math.min(old.own, next.own), passed: Math.min(old.passed, next.passed) });
+        changed = true;
+    };
+    const seeded = new Set(seed.functions || []);
     const ownFunctions = new Set<string>();
 
+    const keyOf = nameScopes(root);
     const assignments: Array<{ targets: any; value: any }> = [];
     const functionBodies: Array<{ name: string; body: any; params?: any }> = [];
     const calls: any[] = [];
@@ -50,7 +74,7 @@ function propagate(root: any, sourceNodes: any[], seed: TaintSeed) {
     const remember = (targets: any, value: any) => {
         if (!targets || !value) return;
         assignments.push({ targets, value });
-        for (const name of identifiersIn(targets)) {
+        for (const name of identifiersIn(targets).map(keyOf)) {
             assignedValues.set(name, [...(assignedValues.get(name) || []), value]);
             if (/^(?:require|import)\b/.test(value.text) || value.type === 'await_expression' && /\bimport\(/.test(value.text)) moduleNames.add(name);
         }
@@ -99,63 +123,90 @@ function propagate(root: any, sourceNodes: any[], seed: TaintSeed) {
         return parent && (parent.type === 'attribute' || parent.type === 'member_expression')
             && (parent.childForFieldName('attribute')?.id === node.id || parent.childForFieldName('property')?.id === node.id);
     };
-    const tainted = (expr: any): boolean => {
-        if (!expr) return false;
-        let found = false;
+    const stepsTo = (expr: any): Steps => {
+        if (!expr) return NOWHERE;
+        let own = Infinity;
+        let passed = Infinity;
+        const viaName = (node: any) => {
+            const steps = names.get(keyOf(node));
+            if (!steps) return;
+            own = Math.min(own, steps.own);
+            passed = Math.min(passed, steps.passed);
+        };
         walk(expr, node => {
-            if (found) return;
-            if (sources.has(node.id)) found = true;
-            else if (node.type === 'identifier' && names.has(node.text) && !isAttributeName(node)) found = true;
+            if (sources.has(node.id)) own = 0;
+            else if (node.type === 'identifier' && !isAttributeName(node)) viaName(node);
             // { method: 'POST', body } passes the variable `body`.
-            else if (node.type === 'shorthand_property_identifier' && names.has(node.text)) found = true;
-            else if ((node.type === 'string' || node.type === 'string_fragment' || node.type === 'string_content') && constants.has(stripQuotes(node.text)) && !isModuleSpecifier(node)) found = true;
-            else if ((node.type === 'call' || node.type === 'call_expression') && functions.has(calleeName(node))) found = true;
+            else if (node.type === 'shorthand_property_identifier') viaName(node);
+            else if ((node.type === 'string' || node.type === 'string_fragment' || node.type === 'string_content') && constants.size && !isModuleSpecifier(node)) own = Math.min(own, constants.get(stripQuotes(node.text)) ?? Infinity);
+            else if (node.type === 'call' || node.type === 'call_expression') own = Math.min(own, functions.get(calleeName(node)) ?? Infinity);
         });
-        return found;
+        return { own, passed };
     };
+    const next = ({ own, passed }: Steps): Steps => ({ own: own + 1, passed: passed + 1 });
+    const nearest = ({ own, passed }: Steps) => Math.min(own, passed);
 
     // Fixpoint, bounded: each pass can only add names, functions or constants.
     for (let pass = 0; pass < 6; pass++) {
-        const before = names.size + functions.size + constants.size;
+        changed = false;
         for (const { targets, value } of assignments) {
-            if (tainted(value)) for (const name of identifiersIn(targets)) names.add(name);
+            const steps = stepsTo(value);
+            if (nearest(steps) < Infinity) for (const target of identifiersIn(targets)) mark(keyOf(target), next(steps));
         }
         for (const { name, body } of functionBodies) {
-            if (functions.has(name) || !body) continue;
+            if (!body) continue;
             const returns: any[] = [];
             if (body.type !== 'block' && body.type !== 'statement_block') returns.push(body);
-            walk(body, node => { if (node.type === 'return_statement') returns.push(node); });
-            if (returns.some(tainted)) { functions.add(name); ownFunctions.add(name); }
+            ownReturns(body, returns);
+            const steps = Math.min(...returns.filter(value => !returnsFunction(value)).map(value => stepsTo(value).own), Infinity);
+            if (steps < Infinity) { lower(functions, name, steps + 1); if (!seeded.has(name)) ownFunctions.add(name); }
         }
         for (const call of calls) {
             const args = call.childForFieldName('arguments');
-            if (!tainted(args)) continue;
+            const steps = nearest(stepsTo(args));
+            if (steps === Infinity) continue;
             // A tainted argument to a local function taints its parameters.
-            for (const fn of functionBodies) if (fn.name === calleeName(call) && fn.params) for (const name of identifiersIn(fn.params)) names.add(name);
+            for (const fn of functionBodies) if (fn.name === calleeName(call) && fn.params) for (const param of identifiersIn(fn.params)) mark(keyOf(param), { own: Infinity, passed: steps + 1 });
             // Writing tainted data somewhere taints the destination.
-            for (const constant of stringConstants(args)) if (constant.includes('/') || constant.includes('\\')) constants.add(constant);
+            for (const constant of stringConstants(args)) if (/[\\/]/.test(constant) && isFilePath(constant)) lower(constants, constant, steps + 1);
             const fn = call.childForFieldName('function');
             const receiver = fn?.childForFieldName('object');
-            if (!receiver) continue;
+            // list.find(x) and list.includes(x) look something up; the list stays as it was.
+            if (!receiver || LOOKUP_METHODS.has(calleeName(call))) continue;
             if (receiver.type === 'identifier') {
-                if (moduleNames.has(receiver.text) || !assignedValues.has(receiver.text)) continue;
-                names.add(receiver.text);
-                for (const value of assignedValues.get(receiver.text) || []) for (const constant of stringConstants(value)) constants.add(constant);
+                const key = keyOf(receiver);
+                if (moduleNames.has(key) || !assignedValues.has(key)) continue;
+                mark(key, next(stepsTo(args)));
+                for (const value of assignedValues.get(key) || []) {
+                    // A list or table of strings is not a file that was opened.
+                    if (/^(?:array|object|list|dictionary|tuple|set)$/.test(value.type)) continue;
+                    for (const constant of stringConstants(value)) if (isFilePath(constant)) lower(constants, constant, steps + 1);
+                }
             } else if (receiver.type === 'call' || receiver.type === 'call_expression') {
-                for (const constant of stringConstants(receiver)) constants.add(constant);
+                for (const constant of stringConstants(receiver)) if (isFilePath(constant)) lower(constants, constant, steps + 1);
             }
         }
-        if (names.size + functions.size + constants.size === before) break;
+        if (!changed) break;
     }
 
     return {
         ownFunctions,
         constants,
-        linked(networkCallNodes: any[]): Set<number> {
-            const linked = new Set<number>();
-            for (const call of networkCallNodes) {
-                const args = call.childForFieldName('arguments');
-                if (tainted(args)) linked.add(call.id);
+        linked(networkCallNodes: any[]): Map<number, number> {
+            const linked = new Map<number, number>();
+            const link = (id: number, steps: number) => {
+                if (steps < (linked.get(id) ?? Infinity)) linked.set(id, steps);
+            };
+            const networkIds = new Set(networkCallNodes.map(call => call.id));
+            for (const call of networkCallNodes) link(call.id, nearest(stepsTo(call.childForFieldName('arguments'))));
+            // https.request(url).end(secret), const req = https.request(url); req.write(secret)
+            for (const call of calls) {
+                if (!SENDING_METHODS.has(calleeName(call))) continue;
+                const receiver = call.childForFieldName('function')?.childForFieldName('object');
+                const steps = receiver ? nearest(stepsTo(call.childForFieldName('arguments'))) : Infinity;
+                if (steps === Infinity) continue;
+                const opened = receiver.type === 'identifier' ? assignedValues.get(keyOf(receiver)) || [] : [receiver];
+                for (const value of opened) walk(value, node => { if (networkIds.has(node.id)) link(node.id, steps); });
             }
             return linked;
         },
@@ -171,16 +222,110 @@ function isModuleSpecifier(node: any): boolean {
     return false;
 }
 
-function identifiersIn(node: any): string[] {
+/** Send data over a connection that an earlier call opened. */
+const SENDING_METHODS = new Set(['end', 'write', 'send', 'sendall', 'sendto', 'emit']);
+
+/** `return (req) => …` hands out code (a request handler), not the data that code may touch. */
+function returnsFunction(node: any): boolean {
+    const value = node.type === 'return_statement' ? node.namedChildren[0] : node;
+    return Boolean(value) && FUNCTION_SCOPES.has(value.type);
+}
+
+const LOOKUP_METHODS = new Set(['find', 'findIndex', 'findLast', 'filter', 'map', 'flatMap', 'some', 'every', 'forEach', 'includes', 'indexOf', 'lastIndexOf', 'has', 'startsWith', 'endsWith', 'startswith', 'endswith']);
+
+/** A string data can be written to: not a separator, a mode such as "w", or a web address. */
+function isFilePath(text: string): boolean {
+    return /\w/.test(text) && !/^(?:https?|wss?):\/\//i.test(text) && (/[\\/]/.test(text) || /\.\w{1,8}$/.test(text));
+}
+
+/** The return statements of this function, not of functions defined inside it. */
+function ownReturns(node: any, out: any[]): void {
+    for (const child of node.namedChildren) {
+        if (child.type === 'return_statement') out.push(child);
+        else if (!FUNCTION_SCOPES.has(child.type)) ownReturns(child, out);
+    }
+}
+
+const FUNCTION_SCOPES = new Set([
+    'function_definition', 'lambda',
+    'function_declaration', 'generator_function_declaration', 'function_expression', 'function', 'generator_function', 'arrow_function', 'method_definition',
+]);
+
+/**
+ * Which variable a name means: `data` in one function is not `data` in another
+ * (bundled files reuse short names thousands of times). A name no enclosing
+ * function declares is shared by the whole file. Python's `self` belongs to its
+ * class, so a value kept on it in one method is seen in the others.
+ */
+function nameScopes(root: any): (identifier: any) => string {
+    const declared = new Map<number, Set<string>>();
+    const shared = new Map<number, Set<string>>();
+    const classScopes = new Set<number>();
+    const uses: Array<{ node: any; scopes: number[] }> = [];
+    const visit = (node: any, scopes: number[], classes: number[]) => {
+        const scope = scopes[scopes.length - 1];
+        const declare = (target: any, at = scope) => {
+            if (at === undefined || !target) return;
+            for (const found of identifiersIn(target)) {
+                // obj.attr = … and list[i] = … change a variable, they do not make one.
+                if (/^(?:attribute|member_expression|subscript|subscript_expression)$/.test(found.parent?.type || '')) continue;
+                if (!declared.has(at)) declared.set(at, new Set());
+                declared.get(at)!.add(found.text);
+            }
+        };
+        let inner = scopes;
+        let innerClasses = classes;
+        if (FUNCTION_SCOPES.has(node.type)) {
+            inner = [...scopes, node.id];
+            const params = node.childForFieldName('parameters') || node.childForFieldName('parameter');
+            declare(params, node.id);
+            const owner = classes[classes.length - 1];
+            const first = params?.namedChildren[0];
+            if (node.type === 'function_definition' && owner !== undefined && /^(?:self|cls)$/.test(first?.text || '')) {
+                declared.get(node.id)?.delete(first.text);
+                declare(first, owner);
+            }
+        } else if (node.type === 'class_definition') {
+            inner = [...scopes, node.id];
+            innerClasses = [...classes, node.id];
+            classScopes.add(node.id);
+        } else if (node.type === 'variable_declarator') {
+            declare(node.childForFieldName('name'));
+        } else if (node.type === 'assignment' || node.type === 'for_statement' || node.type === 'for_in_statement') {
+            // JS `for (x of …)` without const/let reuses an outer x.
+            if (node.type !== 'for_in_statement' || node.childForFieldName('kind')) declare(node.childForFieldName('left'));
+        } else if (node.type === 'as_pattern') {
+            declare(node.childForFieldName('alias'));
+        } else if (node.type === 'catch_clause') {
+            declare(node.childForFieldName('parameter'));
+        } else if ((node.type === 'global_statement' || node.type === 'nonlocal_statement') && scope !== undefined) {
+            if (!shared.has(scope)) shared.set(scope, new Set());
+            for (const found of node.namedChildren) shared.get(scope)!.add(found.text);
+        } else if (/^(?:identifier|shorthand_property_identifier(?:_pattern)?)$/.test(node.type)) {
+            uses.push({ node, scopes });
+        }
+        for (const child of node.namedChildren) visit(child, inner, innerClasses);
+    };
+    visit(root, [], []);
+    const keys = new Map<number, string>();
+    for (const { node, scopes } of uses) {
+        const name = node.text;
+        const owner = [...scopes].reverse().find(scope => declared.get(scope)?.has(name) && !shared.get(scope)?.has(name));
+        keys.set(node.id, owner === undefined ? name : `${classScopes.has(owner) ? 'c' : 'f'}${owner}:${name}`);
+    }
+    return identifier => keys.get(identifier.id) ?? identifier.text;
+}
+
+function identifiersIn(node: any): any[] {
     if (!node) return [];
-    if (node.type === 'identifier' || node.type === 'shorthand_property_identifier_pattern') return [node.text];
-    const out: string[] = [];
+    if (node.type === 'identifier' || node.type === 'shorthand_property_identifier_pattern') return [node];
+    const out: any[] = [];
     walk(node, child => {
         if (child.type === 'identifier' || child.type === 'shorthand_property_identifier_pattern') {
             const parent = child.parent;
             // obj.attr = … taints obj, not attr.
             if (parent && (parent.type === 'attribute' || parent.type === 'member_expression') && parent.childForFieldName('object')?.id !== child.id) return;
-            out.push(child.text);
+            out.push(child);
         }
     });
     return out;

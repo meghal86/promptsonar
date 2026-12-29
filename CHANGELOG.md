@@ -4,6 +4,23 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
+## 1.6.5 — 2026-12-29
+
+**Following a credential through large files is more exact.** A bundled file of
+15,000 lines was reported as sending cookies away; the connection was to a browser
+on the same computer.
+
+- A variable name now belongs to the function that declares it. `data` in one
+  function is no longer confused with `data` in another.
+- A helper that hands back what it is given counts only where a credential went in.
+- "Written to a file, then uploaded" follows real file paths, not any word in a list.
+- A secret sent on a request opened earlier (`request(url).end(secret)`,
+  `ws.send(secret)`) is followed directly.
+- A link of more than five steps is reported as HIGH (REVIEW), not CRITICAL (BLOCK).
+  It is never dropped.
+- On the public collection of 3,885 skills, 40 are flagged (was 41). Real malware
+  caught: 94 of 100, unchanged.
+
 ## 1.6.4 — 2026-12-26
 
 **Fewer false alarms, and the X-ray says where it counted.** From the skills

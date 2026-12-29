@@ -246,6 +246,18 @@ interface FileFacts {
     threats: CodeThreat[];
 }
 
+/**
+ * In a large bundled file nearly everything is connected to everything in ten
+ * steps or so. A theft reads, maybe encodes, and sends: a few steps. Beyond this
+ * many the finding stays, as HIGH. The number is a judgement, not a measurement.
+ */
+const MAX_CERTAIN_STEPS = 5;
+
+function nearestSink(calls: FileFacts['networkCalls'], linked: Map<number, number>): FileFacts['networkCalls'][number] | undefined {
+    return calls.filter(call => linked.has(call.node.id) && !staysOnMachine(call.node.text))
+        .sort((a, b) => linked.get(a.node.id)! - linked.get(b.node.id)!)[0];
+}
+
 function exfiltrationThreat(facts: FileFacts, root: any): CodeThreat | undefined {
     const source = facts.credentialSources[0] || facts.envDump;
     if (!source || facts.networkCalls.length === 0) return undefined;
@@ -253,15 +265,18 @@ function exfiltrationThreat(facts: FileFacts, root: any): CodeThreat | undefined
     // arguments; a credential path and an unrelated request in one file is a
     // weaker signal (a display label next to a help-page fetch).
     const linked = linkedNetworkCalls(root, [...facts.credentialSources.map(item => item.node), facts.envDump?.node], facts.networkCalls.map(call => call.node));
-    const sink = facts.networkCalls.find(call => linked.has(call.node.id) && !staysOnMachine(call.node.text));
+    const sink = nearestSink(facts.networkCalls, linked);
     if (sink) {
+        const far = linked.get(sink.node.id)! > MAX_CERTAIN_STEPS;
         return {
             ruleId: 'sec_credential_exfiltration',
-            severity: 'critical',
+            severity: far ? 'high' : 'critical',
             ...position(sink.node),
             source: source.text,
             sink: sink.callee,
-            message: `Reads ${source.text} and sends it over the network (${sink.callee}). Credentials or the whole environment can leave the machine.`,
+            message: far
+                ? `Refers to ${source.text} and may send it over the network (${sink.callee}): the two are connected only through a long chain of code. Check what is sent.`
+                : `Reads ${source.text} and sends it over the network (${sink.callee}). Credentials or the whole environment can leave the machine.`,
         };
     }
     const unlinked = facts.networkCalls[0];
@@ -1271,7 +1286,7 @@ function linkedInTarget(target: FileFlow, functions: string[], constants: string
         for (const via of [...functions, ...constants]) {
             const seed = functions.includes(via) ? { functions: [via] } : { constants: [via] };
             const linked = linkedNetworkCalls(tree.rootNode, [], facts.networkCalls.map(call => call.node), seed);
-            const sink = facts.networkCalls.find(call => linked.has(call.node.id) && !staysOnMachine(call.node.text));
+            const sink = nearestSink(facts.networkCalls, linked);
             if (sink) return { ...position(sink.node), sink: sink.callee, via: functions.includes(via) ? `${via}()` : via };
         }
         return undefined;
