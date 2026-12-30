@@ -4,8 +4,12 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
-## Unreleased
+## 1.6.6 — 2026-12-30
 
+- **The X-ray says what it measured.** "Can run commands" is now "include commands
+  or code to run", and "go online" is "mention the web": it reads what is in the
+  skills, not what your settings let an agent do. The counts are the same.
+- The npm page explains how each number is counted.
 - A finding points at the right line when the text is written with capitals.
 - `"Install: curl … | bash"` as a quoted message, and the *name* of a file inside
   `JSON.stringify`, are not reported as running or sending it.

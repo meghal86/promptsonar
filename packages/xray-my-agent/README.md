@@ -13,18 +13,18 @@ npx xray-my-agent
   Reading all of it would take you about 12 hours.
 
          50  skills installed
-         25  can run commands on your computer
-          5  go online
+         25  include commands or code to run
+          5  mention the web
          10  mention passwords or API keys
      79,291  lines of code came with them
 
   Your type: The Skeleton Key
-  It can run things, it goes online, and it knows about your keys.
+  Commands, web access and passwords all come up in its skills.
 ```
 
 (A real result, from a cloud coding agent.)
 
-Skills run with your permissions, and hardly anyone reads them. This adds yours
+Your agent follows these, and hardly anyone reads them. This adds yours
 up, checks them for known-bad patterns, and gives you a card to share.
 
 - **Private.** It runs on your computer and uploads nothing. The card link holds
@@ -33,11 +33,31 @@ up, checks them for known-bad patterns, and gives you a card to share.
   and Hermes skills.
 - **Check one before installing it:** `npx xray-my-agent ./downloaded-skill`
 
-Words are counted in each `SKILL.md` and the files it sends the agent to, not the
-rest of the folder. "Can run commands" means the skill brings code or shell commands, or asks for a
-shell. "Go online" and "mention" are found by searching its text and code. None of
-these is bad by itself.
+## How it counts
+
+It opens the files and counts. No AI is involved, so the same files always give
+the same numbers.
+
+- **Words**: every word in each skill's `SKILL.md` and in the files it sends the
+  agent to. Other docs, tests and changelogs in the folder are left out. (Versions
+  before 1.6.3 counted them, which could make the total several times too high.)
+- **Skills**: an identical `SKILL.md` counts once, wherever it is installed. Two
+  different versions of a skill count as two. Plugins you have not installed are
+  left out.
+- **Include commands or code to run**: there is a shell command or a code file in
+  the skill, or it asks for a shell. It does not mean the agent is allowed to run
+  it: that depends on your settings.
+- **Mention the web**, **mention passwords or API keys**: found by searching the
+  text and code for those words and calls. A skill that says "never store
+  passwords" counts too.
+
+An agent does not load all of this at once. It sees a short description of each
+skill and opens the full text when it picks one. None of these counts is bad by
+itself. [Read the code that counts](https://github.com/meghal86/promptsonar/blob/main/packages/cli/src/xray.ts).
+
+## The safety check
 
 The safety check is [PromptSonar](https://github.com/meghal86/promptsonar), free
 and open source. It is static analysis: no known-bad pattern found is not proof
-that a skill is safe.
+that a skill is safe. How often it is wrong, both ways, is
+[published with the method](https://github.com/meghal86/promptsonar/blob/main/benchmarks/skills/README.md).

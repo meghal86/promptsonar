@@ -20464,7 +20464,7 @@ var require_version = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.PROMPTSONAR_VERSION = void 0;
-    exports2.PROMPTSONAR_VERSION = "1.6.5";
+    exports2.PROMPTSONAR_VERSION = "1.6.6";
   }
 });
 
@@ -68992,15 +68992,15 @@ var require_xray = __commonJS({
         return { name: "The Blank Slate", line: "No skills installed. Nothing extra to trust yet." };
       const runs = n.canRun / n.skills;
       if (n.skills >= 3 && runs >= 0.5 && n.online > 0 && n.keys > 0)
-        return { name: "The Skeleton Key", line: "It can run things, it goes online, and it knows about your keys." };
+        return { name: "The Skeleton Key", line: "Commands, web access and passwords all come up in its skills." };
       if (n.skills >= 3 && runs >= 0.5)
-        return { name: "The Power Tool", line: "Most of its skills can run commands on your computer." };
+        return { name: "The Power Tool", line: "Most of its skills come with commands or code to run." };
       if (n.skills < 5)
         return { name: "The Minimalist", line: "A short list of skills. Easy to keep an eye on." };
       if (n.words >= 47094)
         return { name: "The Bookworm", line: "More reading than doing." };
       if (runs < 0.2)
-        return { name: "The Homebody", line: "Mostly advice, very little hands-on power." };
+        return { name: "The Homebody", line: "Mostly advice, very little to run." };
       return { name: "The All-Rounder", line: "A bit of everything." };
     }
     var clamp = (value, max) => Math.min(max, Math.max(0, Math.floor(Number.isFinite(value) ? value : 0)));

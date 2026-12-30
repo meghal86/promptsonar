@@ -36,14 +36,14 @@ export default async function XrayPage({ params }: Props) {
   const type = xrayType(card);
   const counted: Array<[string, string]> = [
     ["Words", "Every word in each skill’s SKILL.md and in the files it sends the agent to. The rest of the folder is left out, and an identical copy counts once."],
-    ["Can run commands", "The skill brings code or shell commands, or asks for a shell. Many good skills do."],
-    ["Go online, mention passwords", "Found by searching the skill’s text and code for web requests, and for words like “API key” and “password”."],
+    ["Include commands", "The skill contains shell commands or code, or asks for a shell. Many good skills do. Whether your agent may run them depends on its settings, which this doesn’t count."],
+    ["Mention the web, mention passwords", "Found by searching the skill’s text and code for web requests, and for words like “API key” and “password”."],
     ["War and Peace", "587,287 words in English. Counts vary a little between translations."],
   ];
   return (
     <main className={`${b612.className} min-h-screen bg-[#f8fafb] text-[#17233f]`}>
       <div className="mx-auto max-w-[1040px] px-5 pb-20 pt-6 sm:px-8 sm:pt-10">
-        <img src={`/x/${code}/opengraph-image`} alt={`${xrayHeadline(card)} ${card.skills} skills, ${card.canRun} can run commands, ${card.online} go online, ${card.keys} mention passwords or keys.`} width={1200} height={630} className="-mx-3 h-auto w-[calc(100%+1.5rem)] max-w-none sm:mx-0 sm:w-full" />
+        <img src={`/x/${code}/opengraph-image`} alt={`${xrayHeadline(card)} ${card.skills} skills, ${card.canRun} include commands or code, ${card.online} mention the web, ${card.keys} mention passwords or keys.`} width={1200} height={630} className="-mx-3 h-auto w-[calc(100%+1.5rem)] max-w-none sm:mx-0 sm:w-full" />
 
         <div className="mt-8 grid gap-12 border-t border-[#17233f]/15 pt-10 md:grid-cols-[1fr_1.15fr] md:gap-16">
           <section>

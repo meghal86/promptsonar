@@ -5,9 +5,9 @@
  */
 export interface XrayNumbers {
     skills: number;
-    /** Skills that bring commands or code, or ask for a shell. */
+    /** Skills that include commands or code, or ask for a shell. What the agent may run depends on its settings. */
     canRun: number;
-    /** Skills that fetch from or send to the internet. */
+    /** Skills whose text or code mentions web requests or web tools. */
     online: number;
     /** Skills that mention passwords, tokens or API keys. */
     keys: number;
@@ -55,11 +55,11 @@ export interface XrayType { name: string; line: string }
 export function xrayType(n: XrayNumbers): XrayType {
     if (n.skills === 0) return { name: 'The Blank Slate', line: 'No skills installed. Nothing extra to trust yet.' };
     const runs = n.canRun / n.skills;
-    if (n.skills >= 3 && runs >= 0.5 && n.online > 0 && n.keys > 0) return { name: 'The Skeleton Key', line: 'It can run things, it goes online, and it knows about your keys.' };
-    if (n.skills >= 3 && runs >= 0.5) return { name: 'The Power Tool', line: 'Most of its skills can run commands on your computer.' };
+    if (n.skills >= 3 && runs >= 0.5 && n.online > 0 && n.keys > 0) return { name: 'The Skeleton Key', line: 'Commands, web access and passwords all come up in its skills.' };
+    if (n.skills >= 3 && runs >= 0.5) return { name: 'The Power Tool', line: 'Most of its skills come with commands or code to run.' };
     if (n.skills < 5) return { name: 'The Minimalist', line: 'A short list of skills. Easy to keep an eye on.' };
     if (n.words >= 47_094) return { name: 'The Bookworm', line: 'More reading than doing.' };
-    if (runs < 0.2) return { name: 'The Homebody', line: 'Mostly advice, very little hands-on power.' };
+    if (runs < 0.2) return { name: 'The Homebody', line: 'Mostly advice, very little to run.' };
     return { name: 'The All-Rounder', line: 'A bit of everything.' };
 }
 

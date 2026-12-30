@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.6
+
+Warnings point at the right line when the text is capitalised.
+
 ## 1.6.5
 
 Fewer false alarms in large bundled JavaScript files.

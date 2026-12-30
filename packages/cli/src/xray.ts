@@ -194,8 +194,8 @@ export function formatXrayCard(result: XrayResult): string {
     lines.push(`  Reading all of it would take you ${readingTime(n.words)}.`, '');
     const row = (value: number, text: string) => lines.push(`  ${chalk.bold(count(value).padStart(9))}  ${text}`);
     row(n.skills, `skill${n.skills === 1 ? '' : 's'} installed`);
-    row(n.canRun, 'can run commands on your computer');
-    row(n.online, 'go online');
+    row(n.canRun, 'include commands or code to run');
+    row(n.online, 'mention the web');
     row(n.keys, 'mention passwords or API keys');
     if (n.codeLines) row(n.codeLines, 'lines of code came with them');
     if (n.mcpServers) row(n.mcpServers, `MCP server${n.mcpServers === 1 ? '' : 's'} connected`);

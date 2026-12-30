@@ -28,8 +28,8 @@ export default async function Image({ params }: { params: Promise<{ code: string
   const book = bookComparison(card.words);
   const loaded = await fonts();
   const labels: Array<[number, number, string, number]> = [
-    [card.canRun, POINTERS.canRun, "can run commands", 108],
-    [card.online, POINTERS.online, "go online", 90],
+    [card.canRun, POINTERS.canRun, "include commands", 108],
+    [card.online, POINTERS.online, "mention the web", 90],
     [card.keys, POINTERS.keys, "mention passwords", 96],
   ];
   return new ImageResponse(
