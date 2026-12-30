@@ -35,6 +35,7 @@ export default async function XrayPage({ params }: Props) {
   if (!card) notFound();
   const type = xrayType(card);
   const counted: Array<[string, string]> = [
+    ["Skills", "A skill is a folder of instructions an AI agent can follow. The scan covers every skill installed for the agents on a computer, unless it is pointed at one folder."],
     ["Words", "Every word in each skill’s SKILL.md and in the files it sends the agent to. The rest of the folder is left out, and an identical copy counts once."],
     ["Include commands", "The skill contains shell commands or code, or asks for a shell. Many good skills do. Whether your agent may run them depends on its settings, which this doesn’t count."],
     ["Mention the web, mention passwords", "Found by searching the skill’s text and code for web requests, and for words like “API key” and “password”."],

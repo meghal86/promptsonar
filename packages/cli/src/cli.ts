@@ -556,7 +556,7 @@ program
 program
     .command('xray', { isDefault: true })
     .description('See what the skills your AI agent has installed add up to, and get a card to share')
-    .argument('[path]', 'A skill folder, or a folder of skills (default: everything installed on this machine)')
+    .argument('[path]', 'Only this folder, for example . for the current project (default: every skill installed on this computer)')
     .option('--json', 'Output the numbers as JSON')
     .action(async (targetPath: string | undefined, options: CliOptions) => {
         try {

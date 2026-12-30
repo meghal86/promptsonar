@@ -20,6 +20,8 @@ export interface XrayResult {
     shareUrl: string;
     /** Local only, never part of the link: where the skills are, and which is longest. */
     sources: Array<{ folder: string; skills: number }>;
+    /** The one folder that was asked for; undefined when it is everything on this computer. */
+    onlyFolder?: string;
     longest?: { name: string; words: number };
     toCheck: Array<{ name: string; path: string; verdict: 'block' | 'review' }>;
     runsWithoutAsking: boolean;
@@ -129,6 +131,7 @@ export async function runXray(options: { home?: string; cwd?: string; path?: str
     const home = options.home || os.homedir();
     const cwd = options.cwd || process.cwd();
     const roots = options.path ? [path.resolve(options.path)] : defaultSkillRoots(home, cwd);
+    const short = (folder: string) => folder.startsWith(home + path.sep) ? `~${folder.slice(home.length)}` : folder;
     const seen = new Set<string>();
     const installed = installedOnly(home);
     const sources: XrayResult['sources'] = [];
@@ -144,7 +147,8 @@ export async function runXray(options: { home?: string; cwd?: string; path?: str
                 return true;
             } catch { return false; }
         });
-        if (found.length) sources.push({ folder: root.startsWith(home + path.sep) ? `~${root.slice(home.length)}` : root, skills: found.length });
+        const inProject = !options.path && cwd !== home && root.startsWith(cwd + path.sep);
+        if (found.length) sources.push({ folder: inProject ? `this project (${path.relative(cwd, root)})` : short(root), skills: found.length });
         dirs.push(...found);
     }
 
@@ -166,7 +170,7 @@ export async function runXray(options: { home?: string; cwd?: string; path?: str
             numbers.mcpServers = servers.size;
         } catch { /* a broken MCP config is audit-mcp's job to explain */ }
     }
-    const result: XrayResult = { numbers, sources, shareUrl: `${SITE}/x/${encodeXray(numbers)}`, longest, toCheck, runsWithoutAsking: !options.path && runsWithoutAsking(home, cwd) };
+    const result: XrayResult = { numbers, sources, ...(options.path ? { onlyFolder: short(roots[0]) } : {}), shareUrl: `${SITE}/x/${encodeXray(numbers)}`, longest, toCheck, runsWithoutAsking: !options.path && runsWithoutAsking(home, cwd) };
     // The numbers are instant; reading every script for danger takes longer.
     options.onCard?.(result);
     for (const [index, dir] of dirs.entries()) {
@@ -184,24 +188,34 @@ export function formatXrayCard(result: XrayResult): string {
     const n = result.numbers;
     const type = xrayType(n);
     const lines = ['', chalk.bold.cyan('  YOUR AI AGENT, X-RAYED'), ''];
+    const everything = `Everything on this computer:  ${chalk.cyan('npx xray-my-agent')}`;
+    if (n.skills === 0 && result.onlyFolder) {
+        lines.push(`  No skills in ${result.onlyFolder}.`, '  Your agents can still use the ones installed elsewhere on this computer.', '', `  ${everything}`, '');
+        return lines.join('\n');
+    }
     if (n.skills === 0) {
         lines.push('  No agent skills installed.', chalk.dim('  Looked for Claude Code, Codex, Gemini, Cursor, Copilot, OpenCode, OpenClaw and Hermes skills.'), '',
             `  To see what a skill does before you install it: ${chalk.cyan('npx xray-my-agent <folder>')}`, '');
         return lines.join('\n');
     }
     const book = bookComparison(n.words);
-    lines.push(`  It has ${chalk.bold(`${count(n.words)} words`)} of instructions installed${book ? `. That's ${chalk.bold(book)}.` : '.'}`);
+    lines.push(result.onlyFolder
+        ? `  Only the skills in ${result.onlyFolder}.`
+        : '  Every skill installed for the AI agents on this computer, not just this project.',
+        chalk.dim('  A skill is a folder of instructions an agent can follow.'), '');
+    lines.push(`  ${result.onlyFolder ? 'They add up to' : 'It has'} ${chalk.bold(`${count(n.words)} words`)} of instructions${result.onlyFolder ? '' : ' installed'}${book ? `. That's ${chalk.bold(book)}.` : '.'}`);
     lines.push(`  Reading all of it would take you ${readingTime(n.words)}.`, '');
     const row = (value: number, text: string) => lines.push(`  ${chalk.bold(count(value).padStart(9))}  ${text}`);
-    row(n.skills, `skill${n.skills === 1 ? '' : 's'} installed`);
+    row(n.skills, `skill${n.skills === 1 ? '' : 's'} ${result.onlyFolder ? 'found' : 'installed'}`);
     row(n.canRun, 'include commands or code to run');
     row(n.online, 'mention the web');
     row(n.keys, 'mention passwords or API keys');
     if (n.codeLines) row(n.codeLines, 'lines of code came with them');
     if (n.mcpServers) row(n.mcpServers, `MCP server${n.mcpServers === 1 ? '' : 's'} connected`);
     lines.push('', `  Your type: ${chalk.bold.magenta(type.name)}`, `  ${type.line}`, '');
-    lines.push(chalk.dim('  Counted in:'), ...[...result.sources].sort((a, b) => b.skills - a.skills).map(source => chalk.dim(`  ${count(source.skills).padStart(9)}  ${source.folder}`)));
+    lines.push(chalk.dim('  Where they are:'), ...[...result.sources].sort((a, b) => b.skills - a.skills).map(source => chalk.dim(`  ${count(source.skills).padStart(9)}  ${source.folder}`)));
     if (result.longest && n.skills > 1) lines.push(chalk.dim(`  Longest: ${result.longest.name} (${count(result.longest.words)} words)`));
+    lines.push('', `  ${result.onlyFolder ? everything : `Only this project:  ${chalk.cyan('npx xray-my-agent .')}`}`);
     lines.push('', `  ${chalk.bold('Share your card:')} ${chalk.cyan(result.shareUrl)}`, chalk.dim('  Nothing was uploaded. The link holds only the counts above: no names, no findings.'), '');
     return lines.join('\n');
 }

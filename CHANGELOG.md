@@ -4,6 +4,13 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
+## 1.6.7 — 2026-12-30
+
+- **The X-ray says what it covers**: every skill installed on this computer, not
+  just the project you are in. It shows how to scan one project instead
+  (`npx xray-my-agent .`), marks skills that come from the project, and says what a
+  skill is.
+
 ## 1.6.6 — 2026-12-30
 
 - **The X-ray says what it measured.** "Can run commands" is now "include commands

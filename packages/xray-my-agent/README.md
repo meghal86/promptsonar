@@ -9,6 +9,9 @@ npx xray-my-agent
 ```text
   YOUR AI AGENT, X-RAYED
 
+  Every skill installed for the AI agents on this computer, not just this project.
+  A skill is a folder of instructions an agent can follow.
+
   It has 177,181 words of instructions installed. That's longer than The Hobbit.
   Reading all of it would take you about 12 hours.
 
@@ -27,11 +30,16 @@ npx xray-my-agent
 Your agent follows these, and hardly anyone reads them. This adds yours
 up, checks them for known-bad patterns, and gives you a card to share.
 
+| To scan | Run |
+|---|---|
+| Every skill installed on this computer, from any folder | `npx xray-my-agent` |
+| Only the project you are in | `npx xray-my-agent .` |
+| A skill you downloaded, before installing it | `npx xray-my-agent ./downloaded-skill` |
+
 - **Private.** It runs on your computer and uploads nothing. The card link holds
   only the counts: no skill names, no findings.
 - **Works with** Claude Code, Codex, Gemini, Cursor, Copilot, OpenCode, OpenClaw
   and Hermes skills.
-- **Check one before installing it:** `npx xray-my-agent ./downloaded-skill`
 
 ## How it counts
 

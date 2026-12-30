@@ -19,7 +19,7 @@ export function ShareCard({ code, headline }: { code: string; headline: string }
         <span>{COMMAND}</span>
         <span className="text-sm font-normal" aria-live="polite">{copied === "command" ? "Copied" : "Copy"}</span>
       </button>
-      <p className="mt-3 text-sm leading-relaxed text-[#17233f]/80">Paste it into a terminal. Needs Node.js 20. Nothing is uploaded, and a card link holds only the counts, never skill names.</p>
+      <p className="mt-3 text-sm leading-relaxed text-[#17233f]/80">Paste it into a terminal, in any folder: it covers every skill on your computer. Add a dot (<code>npx xray-my-agent .</code>) for one project only. Needs Node.js 20. Nothing is uploaded, and a card link holds only the counts, never skill names.</p>
 
       <h2 className="mt-10 text-lg font-bold">Share this card</h2>
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">

@@ -18,7 +18,8 @@ Scanning is local and deterministic, with zero LLM calls. (The separate, optiona
 npx xray-my-agent
 ```
 
-It counts the instructions in every skill your agent has, checks them for
+It counts the instructions in every skill installed for the AI agents on your
+computer (add a dot, `npx xray-my-agent .`, for one project only), checks them for
 anything dangerous, and gives you a card to share. It runs on your machine and
 uploads nothing.
 
