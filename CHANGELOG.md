@@ -4,6 +4,12 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
+## Unreleased
+
+- A finding points at the right line when the text is written with capitals.
+- `"Install: curl … | bash"` as a quoted message, and the *name* of a file inside
+  `JSON.stringify`, are not reported as running or sending it.
+
 ## 1.6.5 — 2026-12-29
 
 **Following a credential through large files is more exact.** A bundled file of

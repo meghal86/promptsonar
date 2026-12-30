@@ -613,9 +613,15 @@ function persistenceThreat(line: string, alreadyRce: boolean): Omit<CodeThreat, 
     return undefined;
 }
 
+/**
+ * "Install: curl … | bash" as one quoted argument is a message to a person. Even
+ * if a shell ran the text, its first word would be `Install:`, not the download.
+ */
+const INSTALL_HINT = /(["'])(?:to\s+)?install\b:?[^"'`$;&|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\1/gi;
+
 function commandLineThreats(original: string, lineNumber: number, context: 'script' | 'instruction' = 'script'): CodeThreat[] {
     const threats: CodeThreat[] = [];
-    const line = deobfuscateShell(original);
+    const line = deobfuscateShell(original).replace(INSTALL_HINT, '""');
     // A command hidden in base64 ("echo 'L2Jpbi9i…' | base64 -D | bash"): the
     // ClawHavoc skills told users to paste exactly this into Terminal.
     const download = DOWNLOAD_TO_SHELL.test(line) || POWERSHELL_DOWNLOAD_EXEC.test(line) || WINDOWS_DOWNLOAD_EXEC.test(line) || downloadsThenRuns(line);

@@ -66606,9 +66606,10 @@ var require_taint = __commonJS({
           passed = Math.min(passed, steps.passed);
         };
         (0, codeCapabilities_1.walk)(expr, (node) => {
-          if (sources.has(node.id))
-            own = 0;
-          else if (node.type === "identifier" && !isAttributeName(node))
+          if (sources.has(node.id)) {
+            if (!isPathInJson(node))
+              own = 0;
+          } else if (node.type === "identifier" && !isAttributeName(node))
             viaName(node);
           else if (node.type === "shorthand_property_identifier")
             viaName(node);
@@ -66720,6 +66721,17 @@ var require_taint = __commonJS({
       return false;
     }
     var SENDING_METHODS = /* @__PURE__ */ new Set(["end", "write", "send", "sendall", "sendto", "emit"]);
+    function isPathInJson(node) {
+      if (!/^string/.test(node.type))
+        return false;
+      for (let current = node.parent; current; current = current.parent) {
+        if (current.type === "call_expression" || current.type === "call")
+          return /^(?:JSON\.stringify|json\.dumps)$/.test(current.childForFieldName("function")?.text || "");
+        if (/statement|declaration|function/.test(current.type))
+          return false;
+      }
+      return false;
+    }
     function returnsFunction(node) {
       const value = node.type === "return_statement" ? node.namedChildren[0] : node;
       return Boolean(value) && FUNCTION_SCOPES.has(value.type);
@@ -67306,9 +67318,10 @@ var require_codeThreats = __commonJS({
         return make("critical", "a network fetch to a shell start-up file");
       return void 0;
     }
+    var INSTALL_HINT = /(["'])(?:to\s+)?install\b:?[^"'`$;&|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\1/gi;
     function commandLineThreats(original, lineNumber, context5 = "script") {
       const threats = [];
-      const line = deobfuscateShell(original);
+      const line = deobfuscateShell(original).replace(INSTALL_HINT, '""');
       const download = DOWNLOAD_TO_SHELL.test(line) || POWERSHELL_DOWNLOAD_EXEC.test(line) || WINDOWS_DOWNLOAD_EXEC.test(line) || downloadsThenRuns(line);
       const hidden = decodedCommand(original) || decodedEscapes(original) || decodedPowerShell(original);
       const opaqueToShell = !download && !REVERSE_SHELL.test(line) && SHELL_SINK.test(line) && (DECODER_STAGE.test(line) || OPAQUE_LITERAL.test(line));

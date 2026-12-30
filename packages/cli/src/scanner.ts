@@ -444,7 +444,9 @@ function locateEvidence(
     // 1. Exact location of the text the rule matched.
     const needle = (matchedText || '').split(/\r?\n/).map(value => value.trim()).find(value => value.length > 0);
     if (needle) {
-        const index = lines.findIndex(value => value.includes(needle));
+        // Rules match lower-cased text too, so fall back to ignoring case.
+        const exact = lines.findIndex(value => value.includes(needle));
+        const index = exact >= 0 ? exact : lines.findIndex(value => value.toLowerCase().includes(needle.toLowerCase()));
         if (index >= 0) {
             const line = ruleId.includes('zero_width')
                 ? revealInvisibleUnicode(lines[index])
@@ -452,7 +454,7 @@ function locateEvidence(
             return {
                 evidence: truncateEvidence(line),
                 line: index + 1,
-                column: Math.max(1, lines[index].indexOf(needle) + 1),
+                column: Math.max(1, lines[index].toLowerCase().indexOf(needle.toLowerCase()) + 1),
             };
         }
     }

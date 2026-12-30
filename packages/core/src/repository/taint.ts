@@ -134,7 +134,7 @@ function propagate(root: any, sourceNodes: any[], seed: TaintSeed) {
             passed = Math.min(passed, steps.passed);
         };
         walk(expr, node => {
-            if (sources.has(node.id)) own = 0;
+            if (sources.has(node.id)) { if (!isPathInJson(node)) own = 0; }
             else if (node.type === 'identifier' && !isAttributeName(node)) viaName(node);
             // { method: 'POST', body } passes the variable `body`.
             else if (node.type === 'shorthand_property_identifier') viaName(node);
@@ -224,6 +224,16 @@ function isModuleSpecifier(node: any): boolean {
 
 /** Send data over a connection that an earlier call opened. */
 const SENDING_METHODS = new Set(['end', 'write', 'send', 'sendall', 'sendto', 'emit']);
+
+/** JSON.stringify({ file: '/etc/passwd' }) sends the name of a file, not what is in it. */
+function isPathInJson(node: any): boolean {
+    if (!/^string/.test(node.type)) return false;
+    for (let current = node.parent; current; current = current.parent) {
+        if (current.type === 'call_expression' || current.type === 'call') return /^(?:JSON\.stringify|json\.dumps)$/.test(current.childForFieldName('function')?.text || '');
+        if (/statement|declaration|function/.test(current.type)) return false;
+    }
+    return false;
+}
 
 /** `return (req) => …` hands out code (a request handler), not the data that code may touch. */
 function returnsFunction(node: any): boolean {
