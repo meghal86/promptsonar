@@ -1,6 +1,6 @@
 {
   "name": "xray-my-agent",
-  "version": "1.6.7",
+  "version": "1.6.8",
   "description": "See what the skills your AI agent has installed add up to: how much they tell it to do, and what they can touch. Runs on your machine.",
   "bin": {
     "xray-my-agent": "bin/xray-my-agent.js"
@@ -31,6 +31,6 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@promptsonar/cli": "^1.6.7"
+    "@promptsonar/cli": "^1.6.8"
   }
 }

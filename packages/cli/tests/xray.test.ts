@@ -47,7 +47,7 @@ describe('agent X-ray', () => {
         expect(all.sources).toContainEqual({ folder: `this project (${path.join('.claude', 'skills')})`, skills: 1 });
         const text = formatXrayCard(all);
         expect(text).toContain('on this computer, not just this project');
-        expect(text).toContain('npx xray-my-agent .');
+        expect(text).toContain('npx xray-my-agent project');
 
         const one = formatXrayCard(await runXray({ home, cwd, path: cwd }));
         expect(one).toContain('1  skill found');
@@ -57,7 +57,7 @@ describe('agent X-ray', () => {
         fs.mkdirSync(path.join(root, 'empty'));
         const none = formatXrayCard(await runXray({ home, cwd, path: path.join(root, 'empty') }));
         expect(none).toMatch(/No skills in .*empty\./);
-        expect(none).toContain('Everything on this computer');
+        expect(none).toContain('npx xray-my-agent global');
     }, 30_000);
 
     it('names a dangerous skill in the safety check, not in the card', async () => {

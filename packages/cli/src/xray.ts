@@ -188,7 +188,7 @@ export function formatXrayCard(result: XrayResult): string {
     const n = result.numbers;
     const type = xrayType(n);
     const lines = ['', chalk.bold.cyan('  YOUR AI AGENT, X-RAYED'), ''];
-    const everything = `Everything on this computer:  ${chalk.cyan('npx xray-my-agent')}`;
+    const everything = `Everything on this computer:  ${chalk.cyan('npx xray-my-agent global')}`;
     if (n.skills === 0 && result.onlyFolder) {
         lines.push(`  No skills in ${result.onlyFolder}.`, '  Your agents can still use the ones installed elsewhere on this computer.', '', `  ${everything}`, '');
         return lines.join('\n');
@@ -215,7 +215,7 @@ export function formatXrayCard(result: XrayResult): string {
     lines.push('', `  Your type: ${chalk.bold.magenta(type.name)}`, `  ${type.line}`, '');
     lines.push(chalk.dim('  Where they are:'), ...[...result.sources].sort((a, b) => b.skills - a.skills).map(source => chalk.dim(`  ${count(source.skills).padStart(9)}  ${source.folder}`)));
     if (result.longest && n.skills > 1) lines.push(chalk.dim(`  Longest: ${result.longest.name} (${count(result.longest.words)} words)`));
-    lines.push('', `  ${result.onlyFolder ? everything : `Only this project:  ${chalk.cyan('npx xray-my-agent .')}`}`);
+    lines.push('', `  ${result.onlyFolder ? everything : `Only this project:  ${chalk.cyan('npx xray-my-agent project')}`}`);
     lines.push('', `  ${chalk.bold('Share your card:')} ${chalk.cyan(result.shareUrl)}`, chalk.dim('  Nothing was uploaded. The link holds only the counts above: no names, no findings.'), '');
     return lines.join('\n');
 }

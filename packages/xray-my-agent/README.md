@@ -32,8 +32,8 @@ up, checks them for known-bad patterns, and gives you a card to share.
 
 | To scan | Run |
 |---|---|
-| Every skill installed on this computer, from any folder | `npx xray-my-agent` |
-| Only the project you are in | `npx xray-my-agent .` |
+| Every skill installed on this computer, from any folder | `npx xray-my-agent global` (or without `global`) |
+| Only the project you are in | `npx xray-my-agent project` |
 | A skill you downloaded, before installing it | `npx xray-my-agent ./downloaded-skill` |
 
 - **Private.** It runs on your computer and uploads nothing. The card link holds

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.8
+
+No changes to the extension.
+
 ## 1.6.7
 
 No changes to the extension.

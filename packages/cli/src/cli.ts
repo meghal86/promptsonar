@@ -556,10 +556,12 @@ program
 program
     .command('xray', { isDefault: true })
     .description('See what the skills your AI agent has installed add up to, and get a card to share')
-    .argument('[path]', 'Only this folder, for example . for the current project (default: every skill installed on this computer)')
+    .argument('[what]', '"global": every skill on this computer (the default). "project" or "local": only the project you are in. Or a folder, such as a skill you downloaded')
     .option('--json', 'Output the numbers as JSON')
-    .action(async (targetPath: string | undefined, options: CliOptions) => {
+    .action(async (what: string | undefined, options: CliOptions) => {
         try {
+            // The words win over a folder of the same name; ./project still means the folder.
+            const targetPath = what === 'global' ? undefined : what === 'project' || what === 'local' ? '.' : what;
             if (targetPath && !fs.existsSync(path.resolve(targetPath))) throw new Error(`"${targetPath}" is not a command or a folder. See: promptsonar --help`);
             const tty = process.stderr.isTTY && !options.json;
             const result = await runXray({

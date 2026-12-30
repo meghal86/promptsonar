@@ -32,6 +32,21 @@ describe.skipIf(!fs.existsSync(CLI))('first run', () => {
         expect(repo.out).not.toMatch(/Trusted/);
     }, 30_000);
 
+    it('X-ray: global is the whole computer, project and local are only this folder', () => {
+        const skill = (folder: string, name: string) => {
+            fs.mkdirSync(path.join(dir, folder, name), { recursive: true });
+            fs.writeFileSync(path.join(dir, folder, name, 'SKILL.md'), `---\nname: ${name}\ndescription: d\n---\n\nText of ${name}.\n`);
+        };
+        skill('xhome/.claude/skills', 'mine');
+        skill('app/.claude/skills', 'local-one');
+        const home = path.join(dir, 'xhome');
+        const count = (...args: string[]) => {
+            const result = spawnSync(process.execPath, [CLI, 'xray', ...args, '--json'], { cwd: path.join(dir, 'app'), encoding: 'utf-8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+            return JSON.parse(result.stdout).numbers.skills;
+        };
+        expect([count(), count('global'), count('project'), count('local'), count('.')]).toEqual([2, 2, 1, 1, 1]);
+    }, 30_000);
+
     it('a mistyped path fails with a readable message, including audit-skills', () => {
         for (const command of ['scan', 'repo', 'map', 'sbom', 'audit-skills']) {
             const result = run(command, 'nope');

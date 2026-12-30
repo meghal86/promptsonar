@@ -4,6 +4,12 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
+## 1.6.8 — 2026-12-30
+
+- **The X-ray command says what it scans**: `npx xray-my-agent global` for the whole
+  computer (still the default), `npx xray-my-agent project` (or `local`) for the
+  project you are in. A folder works as before.
+
 ## 1.6.7 — 2026-12-30
 
 - **The X-ray says what it covers**: every skill installed on this computer, not
