@@ -7,7 +7,6 @@ import { createRequire } from 'module';
 import { analyzeRepositoryExecution, loadCodeCapabilityGrammars, type RepositoryExecutionReport } from '@promptsonar/core';
 import { scanFiles } from '@promptsonar/cli';
 import { buildUploadedRepositoryReport } from '@/lib/repositoryBatchScan';
-import { cacheRepositoryReport, repositoryReportCache } from '@/lib/repositoryReportCache';
 
 const MAX_FILES = 200;
 const MAX_FILE_CHARS = 20_000;
@@ -183,7 +182,6 @@ export async function POST(request: Request) {
       ...report.repository,
       name: body?.repositoryName || 'Uploaded repository',
     };
-    cacheRepositoryReport(report);
 
     return NextResponse.json({
       report,
@@ -211,16 +209,4 @@ export async function POST(request: Request) {
   } finally {
     if (root) fs.rmSync(root, { recursive: true, force: true });
   }
-}
-
-export async function GET(request: Request) {
-  const scanId = new URL(request.url).searchParams.get('scanId');
-  if (!scanId) {
-    return NextResponse.json({ error: 'scanId is required' }, { status: 400 });
-  }
-  const report = repositoryReportCache.get(scanId);
-  if (!report) {
-    return NextResponse.json({ error: 'Preview scan not found or expired' }, { status: 404 });
-  }
-  return NextResponse.json({ report });
 }

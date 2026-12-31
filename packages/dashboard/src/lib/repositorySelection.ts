@@ -1,4 +1,8 @@
-const TEXT_FILE_PATTERN = /\.(prompt|ai|chat|md|mdx|txt|json|ya?ml|ts|tsx|js|jsx|py|toml|env|config|rules)$/i;
+// Scripts are included because the CLI checks them. `.env` files are not: they
+// hold real secrets, the CLI does not read them, and this list decides what
+// leaves the visitor's computer.
+const TEXT_FILE_PATTERN = /\.(prompt|ai|chat|md|mdx|txt|json|ya?ml|ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|cs|sh|bash|zsh|ps1|psm1|bat|cmd|toml|config|rules)$/i;
+const ENV_FILE_PATTERN = /(^|\/)\.env(\.[^/]*)?$|\.env$/i;
 const IGNORED_PARTS = new Set([".git", "node_modules", "dist", "build", "out", "coverage", ".next", ".turbo"]);
 
 export const MAX_BROWSER_FILES = 200;
@@ -34,6 +38,7 @@ export function stripCommonRepositoryRoot(paths: string[]): Map<string, string> 
 export function shouldReadRepositoryPath(path: string, mimeType = ""): boolean {
   const name = normalizeRepositoryPath(path);
   if (name.split("/").some((part) => IGNORED_PARTS.has(part))) return false;
+  if (ENV_FILE_PATTERN.test(name)) return false;
   return TEXT_FILE_PATTERN.test(name) || mimeType.startsWith("text/");
 }
 

@@ -58,6 +58,8 @@ export function normalizeRelativePath(value: string): string {
   return value.replace(/\\/g, '/').split('/').filter(part => part && part !== '..' && part !== '.').join('/');
 }
 
+const SHELL_SCRIPT = /\.(sh|bash|zsh|ps1|psm1|bat|cmd)$/i;
+
 function languageForPath(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   if (['.ts', '.tsx'].includes(ext)) return 'typescript';
@@ -164,7 +166,12 @@ export function scanUploadedFiles(files: RepositoryUploadFile[]): RepositoryScan
       language: languageForPath(file.path),
       context: { filePath },
     });
-    findings.push(...ruleResult.findings.map(finding => mapFinding(content, finding)));
+    // As in the CLI, prompt-wording rules do not apply to shell scripts; the
+    // hardcoded-secret rule and the script checks below do.
+    const applicable = SHELL_SCRIPT.test(file.path)
+      ? ruleResult.findings.filter(finding => finding.rule_id === 'sec_owasp_llm02_pii')
+      : ruleResult.findings;
+    findings.push(...applicable.map(finding => mapFinding(content, finding)));
 
     // Script behaviour, as the CLI and Action report it. Needs grammars loaded
     // (loadCodeCapabilityGrammars) before this synchronous scan.

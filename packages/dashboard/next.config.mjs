@@ -48,6 +48,7 @@ const nextConfig = {
       ...[
         '/login', '/overview', '/settings', '/settings/:path*', '/policies',
         '/projects', '/projects/:path*', '/history', '/risk-registry', '/intelligence',
+        '/report-card',
       ].map((source) => ({ source, destination: '/', permanent: false })),
       // repository-v2 is the canonical repository surface (real scan engine +
       // scalable execution-flow graph + ported explorer UX). The earlier

@@ -4,7 +4,6 @@ import * as os from 'os';
 import * as path from 'path';
 import { analyzeRepositoryExecutionFromFiles, loadCodeCapabilityGrammars, type RepositoryExecutionReport, type RepositoryScanResult } from '@promptsonar/core';
 import { scanFiles, type ScanResult } from '@promptsonar/cli';
-import { cacheRepositoryReport } from '@/lib/repositoryReportCache';
 import {
   buildRepositoryBatchScanDiagnostics,
   buildUploadedRepositoryReport,
@@ -153,7 +152,6 @@ export async function POST(request: Request) {
         ...report.repository,
         name: body?.repositoryName || 'Uploaded repository',
       };
-      cacheRepositoryReport(report);
 
       return NextResponse.json({
         report,

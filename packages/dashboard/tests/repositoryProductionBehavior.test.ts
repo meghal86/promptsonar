@@ -12,7 +12,7 @@ describe("repository v2 and playground v4 production behavior", () => {
   it("uses accurate folder-upload privacy labels and disabled GitHub semantics", () => {
     const source = read("src/components/repository-v2/RepositoryExplorer.tsx");
     expect(source).toContain("Folder upload");
-    expect(source).toContain("Selected eligible text files are sent to this dashboard service");
+    expect(source).toContain("Text files from the folder are sent to this site to be checked and are not stored.");
     expect(source).toContain("Copy command");
     expect(source).toContain("disabled={loading || !githubUrl.trim()}");
     expect(source).not.toContain("Local folder");
@@ -55,7 +55,7 @@ describe("repository v2 and playground v4 production behavior", () => {
     const microscope = read("src/components/repository-v2/PlaygroundMicroscope.tsx");
     const shell = read("src/components/repository-v2/PreviewShell.tsx");
 
-    expect(explorer).toContain("const stored = readStoredReport(scanId)");
+    expect(explorer).toContain("const stored = startingNewScan ? null : readStoredReport(scanId)");
     expect(explorer).toContain("if (!scanId && stored.id)");
     expect(microscope).toContain("repositoryHref={repositoryBackHref(report)}");
     expect(microscope).toContain('href={repositoryBackHref(report)}');

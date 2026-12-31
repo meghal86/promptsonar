@@ -758,18 +758,7 @@ export function PlaygroundMicroscope() {
     }
     if (scanId) {
       setInputMode("repository");
-      setLoading(true);
-      fetch(`/api/repository?scanId=${encodeURIComponent(scanId)}`)
-        .then(async (response) => {
-          const data = await response.json();
-          if (!response.ok) throw new Error(data?.error || "Preview scan could not be loaded.");
-          setReport(data.report);
-          storeReport(data.report);
-        })
-        .catch((loadError) => {
-          setError(loadError instanceof Error ? loadError.message : "Preview scan could not be loaded.");
-        })
-        .finally(() => setLoading(false));
+      setError("This report is kept only in the browser tab that made it. Run the scan again to see it here.");
     }
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);

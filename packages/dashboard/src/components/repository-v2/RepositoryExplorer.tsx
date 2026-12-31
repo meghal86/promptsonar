@@ -385,7 +385,9 @@ export function RepositoryExplorer() {
     const scrollToSection = () => {
       if (section) window.setTimeout(() => document.getElementById(section)?.scrollIntoView({ block: "start" }), 250);
     };
-    const stored = readStoredReport(scanId);
+    // A new text, example or folder to scan must not be hidden by the last report.
+    const startingNewScan = !scanId && Boolean(example || paste || window.location.hash === "#folder");
+    const stored = startingNewScan ? null : readStoredReport(scanId);
     if (stored) {
       setReport(stored);
       if (!scanId && stored.id) {
@@ -395,19 +397,7 @@ export function RepositoryExplorer() {
       return;
     }
     if (!scanId) return;
-    setLoading(true);
-    fetch(`/api/repository?scanId=${encodeURIComponent(scanId)}`)
-      .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data?.error || "Repository scan could not be loaded.");
-        setReport(data.report);
-        saveReport(data.report);
-      })
-      .catch((loadError) => {
-        setError(loadError instanceof Error ? loadError.message : "Repository scan could not be loaded.");
-      })
-      .finally(() => setLoading(false));
-    scrollToSection();
+    setError("This report is kept only in the browser tab that made it. Run the scan again to see it here.");
   }, []);
 
   useEffect(() => {
@@ -819,15 +809,15 @@ export function RepositoryExplorer() {
               </div>
             </section>
 
-            <div className="mt-8 flex items-center gap-3">
+            <div id="folder" className="scroll-mt-20 mt-8 flex items-center gap-3">
               <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-stone-400">Or scan a whole repository</span>
               <span className="h-px flex-1 bg-stone-900/10" />
             </div>
 
             <label className="mt-4 flex max-w-xl items-center justify-between gap-4 rounded-2xl border border-white/75 bg-white/65 px-5 py-4 text-left shadow-[0_18px_55px_-42px_rgba(28,25,23,0.55)] backdrop-blur-xl">
               <span>
-                <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-amber-700">Opt-in closure</span>
-                <span className="mt-1 block text-[13px] leading-5 text-stone-600">Use repository closure for this uploaded scan.</span>
+                <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-amber-700">Option</span>
+                <span className="mt-1 block text-[13px] leading-5 text-stone-600">Also follow the files that your skills and prompts point to.</span>
               </span>
               <input
                 type="checkbox"
@@ -862,7 +852,7 @@ export function RepositoryExplorer() {
                 <span className="mt-2 block text-[14px] leading-6 text-stone-600">
                     {selectionStats.total
                     ? `${selectionStats.queued.toLocaleString()} prioritized files fit the browser scan limits.`
-                    : "Selected eligible text files are sent to this dashboard service for a bounded deterministic scan."}
+                    : "Text files from the folder are sent to this site to be checked and are not stored. Files named .env are never sent."}
                 </span>
                 <input
                   type="file"
