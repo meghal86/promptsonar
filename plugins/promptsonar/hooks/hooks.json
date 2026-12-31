@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y @promptsonar/cli@1.6.8 guard-skill",
+            "command": "npx -y @promptsonar/cli@1.6.9 guard-skill",
             "timeout": 90
           }
         ]

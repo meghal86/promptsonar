@@ -1,6 +1,6 @@
 {
   "name": "promptsonar",
-  "version": "1.6.8",
+  "version": "1.6.9",
   "description": "Checks every skill before Claude loads it, and audits installed skills and MCP servers. Local and deterministic: no LLM calls, nothing leaves your machine.",
   "author": {
     "name": "Meghal Parikh",
