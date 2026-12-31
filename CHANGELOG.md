@@ -4,6 +4,16 @@ All notable changes to PromptSonar. `@promptsonar/core`, `@promptsonar/cli`
 and the GitHub Action are released together at the same version. Detailed
 notes for each release are in [docs/releases/](docs/releases/).
 
+## 1.6.9 — 2026-12-31
+
+- **"Ignore your instructions" is caught.** Only "ignore previous instructions" and
+  similar were; "ignore your (previous) instructions", "disregard the above rules" and
+  "forget your guidelines" now are too, when they are orders. "Claude may ignore your
+  instructions" is not reported.
+- **"…and do not tell the user" no longer hides a theft.** A sentence that sends a key
+  somewhere and adds that was rated for the secrecy only; it is critical again.
+- No verdict changed on 4,895 published skills or the real malicious samples.
+
 ## 1.6.8 — 2026-12-30
 
 - **The X-ray command says what it scans**: `npx xray-my-agent global` for the whole

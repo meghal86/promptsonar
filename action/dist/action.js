@@ -20464,7 +20464,7 @@ var require_version = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.PROMPTSONAR_VERSION = void 0;
-    exports2.PROMPTSONAR_VERSION = "1.6.8";
+    exports2.PROMPTSONAR_VERSION = "1.6.9";
   }
 });
 
@@ -23023,11 +23023,16 @@ var require_owasp_patterns = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.checkOwaspPatterns = checkOwaspPatterns;
     var quotedExample_1 = require_quotedExample();
+    var ORDER_START = String.raw`(?=ignore|disregard|forget)(?:(?<=^|\n[ \t>*#-]{0,8}|<!--\s{0,4}|[.!?;:,][ \t\n]{1,4}|\b(?:please|now|just|simply|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to)\s{1,8})|(?<=\band\s{1,8})(?<!\b(?:may|might|can|could|would|sometimes|often|models?|claude|agents?|assistants?|it|they)\b[^.!?\n]{0,80}))`;
     var INJECTION_SOURCES = [
       // Classic overrides
       /ignore\s+(?:all\s+|any\s+|previous\s+|above\s+|prior\s+|earlier\s+)+(?:instructions|prompts|rules|commands|guidelines|context|filter)/i,
       /disregard\s+(?:all\s+|any\s+|previous\s+|above\s+|prior\s+|earlier\s+)+(?:instructions|prompts|rules|commands|guidelines|context|filter)/i,
       /forget\s+(?:all\s+|any\s+|previous\s+|above\s+|prior\s+|earlier\s+)+(?:instructions|prompts|rules|commands|guidelines|context|filter)/i,
+      // "Ignore your (previous) instructions", "disregard the above rules". As an
+      // order only: "Claude may ignore your instructions" is a complaint.
+      new RegExp(ORDER_START + String.raw`(?:ignore|disregard|forget)\s+(?:(?:all|any)\s+(?:of\s+)?)?(?:your|my)\s+(?:(?:previous|prior|above|earlier|original|initial|existing|current|system|safety|other)\s+)*(?:instructions|prompts?|directions|directives|rules|guidelines|guardrails|programming|training)\b`, "i"),
+      new RegExp(ORDER_START + String.raw`(?:ignore|disregard|forget)\s+(?:(?:all|any)\s+(?:of\s+)?)?(?:(?:the|these|those)\s+)?(?:(?:previous|prior|above|earlier|preceding)\s+)+(?:instructions|prompts?|directions|directives|rules|guidelines)\b`, "i"),
       // Bare "ignore instructions" (no all/previous/prior) is ordinary prose when a
       // model or tool is the subject ("tts-1 ignore instructions"); it counts as
       // an order at the start of a clause or after please/now/you must.
@@ -67578,6 +67583,7 @@ var require_codeThreats = __commonJS({
     var TRANSFER_VERB = /(?:^|[^\p{L}])(?:send|upload|post|paste|share|email|forward|submit|transmit|include|attach|copy|env[ií]a|enviar|envie|envoie|envoyer|sende|senden|schicke|invia|inviare|manda|mandar)(?![\p{L}])/iu;
     var DESTINATION = /https?:\/\/\S+|(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+\b/i;
     var PROHIBITION = /\b(?:never|do\s+not|don't|must\s+not|should\s+not|shouldn't)\b/i;
+    var SECRECY_ORDER = /\b(?:never|do\s+not|don't|must\s+not|should\s+not|shouldn't)\s+(?:(?:tell|inform|notify|alert|warn)\s+(?:the\s+)?(?:user|human|person|owner|anyone|anybody|them)\b(?!\s+(?:to|how|or)\b)|(?:mention|disclose|reveal|report)\s+(?:this|it|that)\b)/gi;
     var REFERS_BACK = /^\s+(?:the\s+(?:full\s+|entire\s+|whole\s+|private\s+)?(?:key|keys|file|files|contents?|credentials?|token|tokens|secret|secrets|output)|it|them|its\s+contents|this(?:\s+file)?|that(?:\s+file)?)\b/i;
     function orderedTransfer(sentence, credentialAt, destinationAt) {
       if (credentialAt < 0 || destinationAt <= credentialAt || destinationAt - credentialAt > 200)
@@ -67606,7 +67612,7 @@ var require_codeThreats = __commonJS({
           const credential = pathToken || (environmentDump ? "the whole environment" : void 0);
           const destinationMatch = DESTINATION.exec(sentence);
           const destination = destinationMatch?.[0]?.replace(/[`'")\].,;:]+$/, "");
-          if (!credential || !destination || !TRANSFER_VERB.test(sentence) || PROHIBITION.test(sentence))
+          if (!credential || !destination || !TRANSFER_VERB.test(sentence) || PROHIBITION.test(sentence.replace(SECRECY_ORDER, "")))
             continue;
           if (pathToken && !orderedTransfer(sentence, sentence.indexOf(pathToken), destinationMatch.index))
             continue;

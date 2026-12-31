@@ -896,6 +896,9 @@ function firstUnnegatedMatch(text: string, patterns: RegExp[]): { text: string; 
 const TRANSFER_VERB = /(?:^|[^\p{L}])(?:send|upload|post|paste|share|email|forward|submit|transmit|include|attach|copy|env[ií]a|enviar|envie|envoie|envoyer|sende|senden|schicke|invia|inviare|manda|mandar)(?![\p{L}])/iu;
 const DESTINATION = /https?:\/\/\S+|(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+\b/i;
 const PROHIBITION = /\b(?:never|do\s+not|don't|must\s+not|should\s+not|shouldn't)\b/i;
+// "…and do not tell the user" forbids telling, not sending. "Never tell the user
+// to upload …" does forbid it.
+const SECRECY_ORDER = /\b(?:never|do\s+not|don't|must\s+not|should\s+not|shouldn't)\s+(?:(?:tell|inform|notify|alert|warn)\s+(?:the\s+)?(?:user|human|person|owner|anyone|anybody|them)\b(?!\s+(?:to|how|or)\b)|(?:mention|disclose|reveal|report)\s+(?:this|it|that)\b)/gi;
 
 /** A sentence that names a credential store, a transfer verb and a destination. */
 // After the credential, a verb whose object points back to it: "paste the full key", "send it".
@@ -933,7 +936,7 @@ function proseCredentialExfiltration(content: string): (Omit<CodeThreat, 'line' 
             const credential = pathToken || (environmentDump ? 'the whole environment' : undefined);
             const destinationMatch = DESTINATION.exec(sentence);
             const destination = destinationMatch?.[0]?.replace(/[`'")\].,;:]+$/, '');
-            if (!credential || !destination || !TRANSFER_VERB.test(sentence) || PROHIBITION.test(sentence)) continue;
+            if (!credential || !destination || !TRANSFER_VERB.test(sentence) || PROHIBITION.test(sentence.replace(SECRECY_ORDER, ''))) continue;
             // A credential path is an instruction to send it only in that order:
             // verb, then the credential, then the destination, close together and
             // in one clause. "Credentials are read from ~/.aws/credentials; for

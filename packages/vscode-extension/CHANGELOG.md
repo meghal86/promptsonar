@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.9
+
+- **"Ignore your instructions" is caught.** Only "ignore previous instructions" and
+  similar were; "ignore your (previous) instructions", "disregard the above rules" and
+  "forget your guidelines" now are too, when they are orders. "Claude may ignore your
+  instructions" is not reported.
+- **"…and do not tell the user" no longer hides a theft.** A sentence that sends a key
+  somewhere and adds that was rated for the secrecy only; it is critical again.
+- No verdict changed on 4,895 published skills or the real malicious samples.
+
 ## 1.6.8
 
 No changes to the extension.

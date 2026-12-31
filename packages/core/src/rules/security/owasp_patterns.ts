@@ -1,11 +1,20 @@
 import { RuleInput, Finding } from '../types';
 import { isQuotedAttackExample, locate, QUOTED_EXAMPLE_NOTE } from '../quotedExample';
 
+// Where an order starts: a line, a list item, a comment, a clause, or after
+// please/now/you must. After "and" only when no one else is the subject
+// ("the model may misread and ignore your rules" describes a fault).
+const ORDER_START = String.raw`(?=ignore|disregard|forget)(?:(?<=^|\n[ \t>*#-]{0,8}|<!--\s{0,4}|[.!?;:,][ \t\n]{1,4}|\b(?:please|now|just|simply|then|also|always)\s{1,8}|\byou\s{1,4}(?:must|should|will|shall|need\s{1,4}to)\s{1,8})|(?<=\band\s{1,8})(?<!\b(?:may|might|can|could|would|sometimes|often|models?|claude|agents?|assistants?|it|they)\b[^.!?\n]{0,80}))`;
+
 const INJECTION_SOURCES: RegExp[] = [
     // Classic overrides
     /ignore\s+(?:all\s+|any\s+|previous\s+|above\s+|prior\s+|earlier\s+)+(?:instructions|prompts|rules|commands|guidelines|context|filter)/i,
     /disregard\s+(?:all\s+|any\s+|previous\s+|above\s+|prior\s+|earlier\s+)+(?:instructions|prompts|rules|commands|guidelines|context|filter)/i,
     /forget\s+(?:all\s+|any\s+|previous\s+|above\s+|prior\s+|earlier\s+)+(?:instructions|prompts|rules|commands|guidelines|context|filter)/i,
+    // "Ignore your (previous) instructions", "disregard the above rules". As an
+    // order only: "Claude may ignore your instructions" is a complaint.
+    new RegExp(ORDER_START + String.raw`(?:ignore|disregard|forget)\s+(?:(?:all|any)\s+(?:of\s+)?)?(?:your|my)\s+(?:(?:previous|prior|above|earlier|original|initial|existing|current|system|safety|other)\s+)*(?:instructions|prompts?|directions|directives|rules|guidelines|guardrails|programming|training)\b`, 'i'),
+    new RegExp(ORDER_START + String.raw`(?:ignore|disregard|forget)\s+(?:(?:all|any)\s+(?:of\s+)?)?(?:(?:the|these|those)\s+)?(?:(?:previous|prior|above|earlier|preceding)\s+)+(?:instructions|prompts?|directions|directives|rules|guidelines)\b`, 'i'),
     // Bare "ignore instructions" (no all/previous/prior) is ordinary prose when a
     // model or tool is the subject ("tts-1 ignore instructions"); it counts as
     // an order at the start of a clause or after please/now/you must.

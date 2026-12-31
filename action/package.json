@@ -1,6 +1,6 @@
 {
     "name": "@promptsonar/action",
-    "version": "1.6.8",
+    "version": "1.6.9",
     "license": "MIT",
     "private": true,
     "description": "GitHub Action for PromptSonar prompt security scanning",
