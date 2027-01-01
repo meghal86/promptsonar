@@ -1,5 +1,6 @@
 "use client";
 
+import { markUnchecked, uncheckedMessage, type WebsiteReport } from "@/lib/partialScan";
 import { linkParams } from "@/lib/tryLinks";
 import type {
   RepositoryExecutionReport,
@@ -41,6 +42,7 @@ type ScanMeta = {
   sourceQueuedFiles?: number;
   sourceExcludedByFileLimit?: number;
   sourceExcludedByPayloadLimit?: number;
+  sourceCutShort?: number;
   sourceEstimatedChars?: number;
   findingsCount?: number;
   groupedFindingsCount?: number;
@@ -71,6 +73,7 @@ type SourceScanStats = Pick<
   | "sourceQueuedFiles"
   | "sourceExcludedByFileLimit"
   | "sourceExcludedByPayloadLimit"
+  | "sourceCutShort"
   | "sourceEstimatedChars"
 >;
 
@@ -115,6 +118,10 @@ function artifactLabel(value: string): string {
     ACTION: "Sensitive action",
   };
   return labels[value] || value;
+}
+
+function withUnchecked(report: RepositoryExecutionReport, stats?: SourceScanStats): WebsiteReport {
+  return markUnchecked(report, (stats?.sourceExcludedByFileLimit || 0) + (stats?.sourceExcludedByPayloadLimit || 0), stats?.sourceCutShort || 0);
 }
 
 function saveReport(report: RepositoryExecutionReport) {
@@ -545,6 +552,7 @@ export function RepositoryExplorer() {
         sourceQueuedFiles: result.stats.queued,
         sourceExcludedByFileLimit: result.stats.excludedByFileLimit,
         sourceExcludedByPayloadLimit: result.stats.excludedByPayloadLimit,
+        sourceCutShort: result.stats.cutShort,
         sourceEstimatedChars: result.stats.estimatedChars,
       });
     } catch (githubError) {
@@ -582,9 +590,10 @@ export function RepositoryExplorer() {
       setScanProgress("Building the execution map and repository report…");
       const data = await response.json();
       if (!response.ok) throw new Error(data?.error || `Scan failed (${response.status})`);
-      setReport(data.report);
+      const checked = withUnchecked(data.report, sourceStats);
+      setReport(checked);
       setScanMeta({ ...data.scan, ...sourceStats });
-      saveReport(data.report);
+      saveReport(checked);
       // Persist the scanned file text so the file microscope can show full-file
       // before/after context (browser session only, never re-uploaded).
       saveRepositoryFiles(data.report?.id, payloadFiles);
@@ -625,9 +634,10 @@ export function RepositoryExplorer() {
         worker.postMessage({ id: requestId, files: payloadFiles, repositoryName, ...(useClosure ? { useClosure: true } : {}) });
       });
 
-      setReport(result.report);
+      const checked = withUnchecked(result.report, sourceStats);
+      setReport(checked);
       setScanMeta({ ...result.scan, ...sourceStats });
-      saveReport(result.report);
+      saveReport(checked);
       saveRepositoryFiles(result.report?.id, payloadFiles);
       if (result.report?.id) {
         window.history.replaceState({}, "", `/repository-v2?scan=${encodeURIComponent(result.report.id)}&section=overview#overview`);
@@ -666,7 +676,8 @@ export function RepositoryExplorer() {
         sourceEligibleFiles: selectionStats.eligible,
         sourceQueuedFiles: selectionStats.queued,
         sourceExcludedByFileLimit: selectionStats.excludedByFileLimit,
-        sourceExcludedByPayloadLimit: selectionStats.excludedByPayloadLimit,
+        sourceExcludedByPayloadLimit: selectionStats.excludedByPayloadLimit + payload.notRead,
+        sourceCutShort: payload.cutShort,
         sourceEstimatedChars: selectionStats.estimatedChars,
       });
     } catch (scanError) {
@@ -745,6 +756,7 @@ export function RepositoryExplorer() {
   const rawFindingCount = report?.issues?.length || 0;
   const hiddenFindingCount = Math.max(0, rawFindingCount - productionFindingCount);
   const groupedFindingCount = scanMeta?.groupedFindingsCount ?? new Set(report?.issues?.map(issue => issue.ruleId) || []).size;
+  const unchecked = (report as WebsiteReport | null)?.unchecked;
   const hiddenReasons = scanMeta?.hiddenReasons || view?.nonProduction.byProvenance || {};
   const completeness = report?.completeness;
 
@@ -992,17 +1004,23 @@ export function RepositoryExplorer() {
             <section id="overview" aria-labelledby="repository-verdict" className="scroll-mt-32">
               {sectionLabel("01 · Repository verdict")}
               <div className="relative mt-3 overflow-hidden rounded-[24px] border border-white/75 bg-white/68 p-6 shadow-[0_22px_65px_-42px_rgba(28,25,23,0.72)] backdrop-blur-xl sm:p-9">
-                <div className={`absolute inset-y-0 left-0 w-1.5 ${view.overallRisk === "critical" ? "bg-red-800" : view.overallRisk === "high" ? "bg-red-500" : view.overallRisk === "medium" ? "bg-amber-500" : "bg-emerald-600"}`} />
+                <div className={`absolute inset-y-0 left-0 w-1.5 ${view.overallRisk === "critical" ? "bg-red-800" : view.overallRisk === "high" ? "bg-red-500" : view.overallRisk === "medium" || unchecked ? "bg-amber-500" : "bg-emerald-600"}`} />
                 <div className="flex flex-wrap gap-3">
                   <div className="rounded-xl border border-stone-900/10 bg-white/60 px-4 py-3">
                     <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-stone-400">Overall risk</span>
-                    <span className="mt-1 block font-sans text-[23px] font-semibold capitalize">{view.overallRisk === "none" ? "None found" : view.overallRisk}</span>
+                    <span className="mt-1 block font-sans text-[23px] font-semibold capitalize">{view.overallRisk === "none" ? (unchecked ? "None found so far" : "None found") : view.overallRisk}</span>
                   </div>
                   <div className="rounded-xl border border-stone-900/10 bg-white/60 px-4 py-3">
                     <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-stone-400">Trust status</span>
-                    <span className="mt-1 block font-sans text-[21px] font-semibold">{view.trustStatus}</span>
+                    <span className="mt-1 block font-sans text-[21px] font-semibold">{unchecked && view.trustStatus === "Review Required" ? "Not fully checked" : view.trustStatus}</span>
                   </div>
                 </div>
+
+                {unchecked && (
+                  <p className="mt-5 rounded-xl border border-amber-600/30 bg-amber-50 px-4 py-3 text-[14px] leading-6 text-amber-900">
+                    {uncheckedMessage(unchecked)} <code className="whitespace-nowrap font-mono text-[13px] font-semibold">npx @promptsonar/cli repo .</code>
+                  </p>
+                )}
 
                 <h1 id="repository-verdict" className="mt-6 max-w-3xl font-sans text-[29px] font-medium leading-[1.12] tracking-[-0.025em] sm:text-[39px]">
                   {path

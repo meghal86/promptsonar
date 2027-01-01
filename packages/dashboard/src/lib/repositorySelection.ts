@@ -103,6 +103,7 @@ export async function buildRepositoryPayload(
 ) {
   const payload: Array<{ path: string; content: string }> = [];
   let totalChars = 0;
+  let cutShort = 0;
   const displayPaths = files.map(repositoryFileDisplayName);
   const repoPathByDisplayPath = stripCommonRepositoryRoot(displayPaths);
 
@@ -112,6 +113,7 @@ export async function buildRepositoryPayload(
     const file = files[index];
     const readLimit = Math.min(MAX_BROWSER_FILE_CHARS, remaining);
     const content = (await file.slice(0, readLimit).text()).slice(0, readLimit);
+    if (file.size > readLimit) cutShort += 1;
     const displayPath = repositoryFileDisplayName(file);
     payload.push({
       path: repoPathByDisplayPath.get(displayPath) || normalizeRepositoryPath(displayPath),
@@ -124,5 +126,7 @@ export async function buildRepositoryPayload(
   return {
     files: payload,
     totalChars,
+    cutShort,
+    notRead: files.length - payload.length,
   };
 }

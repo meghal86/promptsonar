@@ -55,6 +55,8 @@ async function githubJson(url: string, token?: string): Promise<any> {
   return response.json();
 }
 
+const PARALLEL_DOWNLOADS = 10;
+
 export type GithubFetchResult = {
   files: Array<{ path: string; content: string }>;
   repositoryName: string;
@@ -66,6 +68,7 @@ export type GithubFetchResult = {
     estimatedChars: number;
     excludedByFileLimit: number;
     excludedByPayloadLimit: number;
+    cutShort: number;
   };
 };
 
@@ -99,23 +102,29 @@ export async function fetchGithubRepoFiles(
   let totalChars = 0;
   const excludedByFileLimit = Math.max(0, eligible.length - candidates.length);
 
-  for (let index = 0; index < candidates.length; index += 1) {
-    if (totalChars >= MAX_BROWSER_TOTAL_CHARS) break;
-    const entry = candidates[index];
-    if (index % 10 === 0 || index === candidates.length - 1) {
-      onProgress?.(`Downloading selected hosted files… ${index + 1}/${candidates.length}${excludedByFileLimit > 0 ? ` (${excludedByFileLimit.toLocaleString()} eligible files outside hosted limit)` : ""}`);
-    }
-    try {
-      const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch!)}/${entry.path.split("/").map(encodeURIComponent).join("/")}`;
-      const response = await fetch(rawUrl, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
-      if (!response.ok) continue;
-      const remaining = MAX_BROWSER_TOTAL_CHARS - totalChars;
-      const text = (await response.text()).slice(0, Math.min(MAX_BROWSER_FILE_CHARS, remaining));
-      files.push({ path: entry.path, content: text });
+  // Download a few at a time, then add them in priority order.
+  let cutShort = 0;
+  for (let index = 0; index < candidates.length && totalChars < MAX_BROWSER_TOTAL_CHARS; index += PARALLEL_DOWNLOADS) {
+    const group = candidates.slice(index, index + PARALLEL_DOWNLOADS);
+    onProgress?.(`Downloading files… ${Math.min(index + PARALLEL_DOWNLOADS, candidates.length)}/${candidates.length}${excludedByFileLimit > 0 ? ` (${excludedByFileLimit.toLocaleString()} more are over the website's limit)` : ""}`);
+    const texts = await Promise.all(group.map(async (entry) => {
+      try {
+        const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch!)}/${entry.path.split("/").map(encodeURIComponent).join("/")}`;
+        const response = await fetch(rawUrl, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+        return response.ok ? await response.text() : undefined;
+      } catch {
+        // Skip a file that fails to download; the rest of the scan proceeds.
+        return undefined;
+      }
+    }));
+    texts.forEach((full, position) => {
+      const limit = Math.min(MAX_BROWSER_FILE_CHARS, MAX_BROWSER_TOTAL_CHARS - totalChars);
+      if (full === undefined || limit <= 0) return;
+      if (full.length > limit) cutShort += 1;
+      const text = full.slice(0, limit);
+      files.push({ path: group[position].path, content: text });
       totalChars += text.length;
-    } catch {
-      // Skip a file that fails to download; the rest of the scan proceeds.
-    }
+    });
   }
 
   if (files.length === 0) {
@@ -133,6 +142,7 @@ export async function fetchGithubRepoFiles(
       estimatedChars: totalChars,
       excludedByFileLimit,
       excludedByPayloadLimit: Math.max(0, candidates.length - files.length),
+      cutShort,
     },
   };
 }
