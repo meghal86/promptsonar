@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { checkSkillLink } from "@/lib/githubSkill";
 import { isGithubSkillLink, resultView, shareLinkFor, linkParams } from "@/lib/tryLinks";
 
 // ---------------------------------------------------------------------------
@@ -367,11 +368,7 @@ export default function TryPage() {
     const isGithubLink = isGithubSkillLink(text);
     try {
       const res = isGithubLink
-        ? await fetch("/api/skill-url", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ url: text.trim() }),
-          })
+        ? await checkSkillLink(text.trim(), (...args) => fetch(...args))
         : await fetch("/api/playground", {
             method: "POST",
             headers: { "Content-Type": "application/json" },

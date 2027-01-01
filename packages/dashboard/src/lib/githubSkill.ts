@@ -4,7 +4,18 @@
 // this cannot be used to reach internal addresses. Text files only, bounded in
 // count, size and depth.
 
-import { UNREADABLE_CODE_EXTENSIONS } from '@promptsonar/core';
+// This file also runs in the visitor's browser, so it must not import the scanner.
+// A test keeps this list equal to the scanner's own.
+export const UNREADABLE_CODE_EXTENSIONS = new Set([
+    // compiled or native
+    '.pyc', '.pyo', '.so', '.dylib', '.dll', '.exe', '.node', '.wasm', '.jar', '.class', '.scpt', '.msi', '.pkg', '.dmg', '.deb', '.rpm',
+    // archives
+    '.zip', '.gz', '.tgz', '.tar', '.bz2', '.xz', '.7z', '.rar', '.whl', '.egg',
+    // scripts in languages the scanner does not read
+    '.rb', '.pl', '.php', '.lua', '.vbs', '.wsf', '.hta', '.applescript', '.fish', '.tcl', '.ahk',
+    // Office files with macros
+    '.docm', '.xlsm', '.pptm',
+]);
 
 export type GithubSkillSource = { owner: string; repo: string; ref?: string; path: string };
 export type GithubSkillFile = { path: string; content: string };
@@ -69,7 +80,10 @@ async function readCapped(response: FetchResponse, limit: number): Promise<strin
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString('utf-8');
+  const all = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { all.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(all);
 }
 
 export class GithubSkillError extends Error {
@@ -80,7 +94,8 @@ export class GithubSkillError extends Error {
 
 /** The text files of a skill folder (or repository root), within the limits. */
 export async function fetchGithubSkillFiles(source: GithubSkillSource, fetchImpl: Fetch, token?: string): Promise<{ files: GithubSkillFile[]; truncated: boolean }> {
-  const headers: Record<string, string> = { Accept: 'application/vnd.github+json', 'User-Agent': 'promptsonar-web-scanner' };
+  const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
+  if (typeof window === 'undefined') headers['User-Agent'] = 'promptsonar-web-scanner';
   if (token) headers.Authorization = `Bearer ${token}`;
   const files: GithubSkillFile[] = [];
   let bytes = 0;
@@ -154,7 +169,7 @@ export async function fetchGithubSkillFiles(source: GithubSkillSource, fetchImpl
       if (!response.ok) { truncated = true; continue; }
       const content = await readCapped(response, GITHUB_SKILL_LIMITS.maxBytes - bytes);
       if (content === undefined) { truncated = true; continue; }
-      bytes += Buffer.byteLength(content, 'utf-8');
+      bytes += new TextEncoder().encode(content).byteLength;
       const relative = source.path ? entry.path.slice(source.path.length).replace(/^\//, '') : entry.path;
       files.push({ path: relative || entry.name, content });
     }
@@ -163,4 +178,29 @@ export async function fetchGithubSkillFiles(source: GithubSkillSource, fetchImpl
   await visit(source.path, 0);
   if (files.length === 0) throw new GithubSkillError('No text files found at that link (looked for SKILL.md, Markdown, scripts and configs).', 404);
   return { files, truncated };
+}
+
+/** Files a visitor's browser fetched itself, checked against the same limits; undefined if they do not fit. */
+export function browserSkillFiles(value: unknown): GithubSkillFile[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > GITHUB_SKILL_LIMITS.maxFiles) return undefined;
+  let chars = 0;
+  for (const file of value) {
+    if (typeof file?.path !== 'string' || file.path.length > 500 || typeof file?.content !== 'string') return undefined;
+    chars += file.content.length;
+  }
+  return chars <= GITHUB_SKILL_LIMITS.maxBytes ? value.map(({ path, content }) => ({ path, content })) : undefined;
+}
+
+/**
+ * Check a GitHub link. GitHub gives each address a small hourly allowance and
+ * the site's servers share theirs, so when it is used up the visitor's browser
+ * fetches the public files with its own allowance and sends them to be checked.
+ */
+export async function checkSkillLink(url: string, fetchImpl: typeof fetch): Promise<Response> {
+  const post = (body: object) => fetchImpl('/api/skill-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const response = await post({ url });
+  const source = parseGithubSkillUrl(url);
+  if (response.status !== 429 || 'error' in source) return response;
+  const { files, truncated } = await fetchGithubSkillFiles(source, fetchImpl as any);
+  return post({ url, files, truncated });
 }

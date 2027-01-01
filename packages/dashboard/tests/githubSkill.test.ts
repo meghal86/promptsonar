@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { evaluateTextWithThreats, loadCodeCapabilityGrammars } from "@promptsonar/core";
-import { fetchGithubSkillFiles, GITHUB_SKILL_LIMITS, parseGithubSkillUrl } from "../src/lib/githubSkill";
+import { evaluateTextWithThreats, loadCodeCapabilityGrammars, UNREADABLE_CODE_EXTENSIONS as CORE_UNREADABLE } from "@promptsonar/core";
+import { browserSkillFiles, checkSkillLink, fetchGithubSkillFiles, GITHUB_SKILL_LIMITS, parseGithubSkillUrl, UNREADABLE_CODE_EXTENSIONS } from "../src/lib/githubSkill";
 import { scoreSkillFiles } from "../src/lib/skillUrlScan";
 
 beforeAll(async () => { await loadCodeCapabilityGrammars(); });
@@ -160,5 +160,35 @@ describe("GitHub fetcher budget", () => {
     const wrapped = async (url: string, init: any) => url.endsWith("gone.md") ? { ok: false, status: 500, json: async () => ({}), text: async () => "" } : fetchImpl(url, init);
     const result = await fetchGithubSkillFiles({ owner: "acme", repo: "skills", path: "s" }, wrapped as any);
     expect(result).toMatchObject({ truncated: true });
+  });
+});
+
+describe("when GitHub's allowance for the site is used up", () => {
+  const raw = "https://raw.githubusercontent.com/acme/skills/main/SKILL.md";
+  const run = async (firstStatus: number) => {
+    const github = fakeGithub({ "": [file("SKILL.md")] }, { [raw]: "# skill é" });
+    const posts: any[] = [];
+    const response = await checkSkillLink("https://github.com/acme/skills", (async (url: string, init: any) => {
+      if (url !== "/api/skill-url") return github.fetchImpl(url, init);
+      posts.push(JSON.parse(init.body));
+      return new Response("{}", { status: posts.length === 1 ? firstStatus : 200 });
+    }) as any);
+    return { response, posts };
+  };
+  it("the visitor's browser fetches the files and sends them to be checked", async () => {
+    const { response, posts } = await run(429);
+    expect(response.status).toBe(200);
+    expect(posts[1]).toEqual({ url: "https://github.com/acme/skills", files: [{ path: "SKILL.md", content: "# skill é" }], truncated: false });
+  });
+  it("other answers are passed on without a second try", async () => {
+    for (const status of [200, 404, 500]) expect((await run(status)).posts).toHaveLength(1);
+  });
+  it("files from a browser must fit the same limits", () => {
+    const one = { path: "a.md", content: "x" };
+    expect(browserSkillFiles([one])).toEqual([one]);
+    for (const bad of [[], "x", [{ path: 1, content: "" }], Array(GITHUB_SKILL_LIMITS.maxFiles + 1).fill(one), [{ path: "a", content: "x".repeat(GITHUB_SKILL_LIMITS.maxBytes + 1) }]]) expect(browserSkillFiles(bad)).toBeUndefined();
+  });
+  it("the list of unreadable files is the scanner's own", () => {
+    expect([...UNREADABLE_CODE_EXTENSIONS]).toEqual([...CORE_UNREADABLE]);
   });
 });

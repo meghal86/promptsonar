@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { crossFileFindings, evaluateArtifactText, loadCodeCapabilityGrammars } from '@promptsonar/core';
-import { fetchGithubSkillFiles, GithubSkillError, parseGithubSkillUrl } from '@/lib/githubSkill';
+import { browserSkillFiles, fetchGithubSkillFiles, GithubSkillError, parseGithubSkillUrl, type GithubSkillFile } from '@/lib/githubSkill';
 import { scoreSkillFiles } from '@/lib/skillUrlScan';
 
 // Check a public skill folder by its GitHub link: same rules as the CLI's
@@ -13,7 +13,15 @@ export async function POST(request: Request) {
     }
     const source = parseGithubSkillUrl(body.url);
     if ('error' in source) return NextResponse.json({ error: source.error }, { status: 400 });
-    const { files, truncated } = await fetchGithubSkillFiles(source, fetch as any, process.env.GITHUB_TOKEN);
+    let fetched: { files: GithubSkillFile[]; truncated: boolean };
+    if (body.files !== undefined) {
+      const files = browserSkillFiles(body.files);
+      if (!files) return NextResponse.json({ error: 'Too many or too large files.' }, { status: 413 });
+      fetched = { files, truncated: body.truncated === true };
+    } else {
+      fetched = await fetchGithubSkillFiles(source, fetch as any, process.env.GITHUB_TOKEN);
+    }
+    const { files, truncated } = fetched;
     await loadCodeCapabilityGrammars();
     const result = scoreSkillFiles(files, evaluateArtifactText, crossFileFindings(files));
     return NextResponse.json({
